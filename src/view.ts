@@ -1,15 +1,19 @@
 import { ItemView, WorkspaceLeaf, debounce, Keymap } from "obsidian";
 import { buildGraph, SBGraph } from "./data/graph";
+import { previewGraph, PREVIEW_LABEL } from "./data/preview";
 import { BrainScene } from "./render/scene";
+import { getTheme } from "./themes";
+import type SecondBrainPlugin from "./main";
 
 export const VIEW_TYPE = "second-brain-view";
 
 export class SecondBrainView extends ItemView {
-  private scene: BrainScene | null = null;
-  private graph: SBGraph | null = null;
+  scene: BrainScene | null = null;
+  graph: SBGraph | null = null;
   private hoverEl!: HTMLElement;
+  private badgeEl!: HTMLElement;
 
-  constructor(leaf: WorkspaceLeaf) {
+  constructor(leaf: WorkspaceLeaf, private plugin: SecondBrainPlugin) {
     super(leaf);
   }
 
@@ -28,18 +32,29 @@ export class SecondBrainView extends ItemView {
     root.empty();
     root.addClass("sb-root");
     const stage = root.createDiv({ cls: "sb-stage" });
+    const labels = root.createDiv({ cls: "sb-labels" });
     this.hoverEl = root.createDiv({ cls: "sb-hover" });
+    this.badgeEl = root.createDiv({ cls: "sb-badge", text: `Preview · ${PREVIEW_LABEL}` });
 
-    this.scene = new BrainScene(stage, {
-      onHover: (i, x, y) => this.showHover(i, x, y),
-      onClick: (i, evt) => this.openNote(i, evt),
-    });
+    const s = this.plugin.settings;
+    this.scene = new BrainScene(
+      stage,
+      labels,
+      {
+        onHover: (i, x, y) => this.showHover(i, x, y),
+        onClick: (i, evt) => this.openNote(i, evt),
+      },
+      (zoom) => this.plugin.update({ zoom })
+    );
+    this.scene.formId = s.form;
+    this.scene.setTheme(getTheme(s.theme), false);
+    this.scene.setZoom(s.zoom);
 
     const rebuild = debounce(() => this.rebuild(), 800, true);
-    this.registerEvent(this.app.metadataCache.on("resolved", rebuild));
-    this.registerEvent(this.app.vault.on("create", rebuild));
-    this.registerEvent(this.app.vault.on("delete", rebuild));
-    this.registerEvent(this.app.vault.on("rename", rebuild));
+    this.registerEvent(this.app.metadataCache.on("resolved", () => !this.plugin.preview && rebuild()));
+    this.registerEvent(this.app.vault.on("create", () => !this.plugin.preview && rebuild()));
+    this.registerEvent(this.app.vault.on("delete", () => !this.plugin.preview && rebuild()));
+    this.registerEvent(this.app.vault.on("rename", () => !this.plugin.preview && rebuild()));
 
     this.rebuild();
   }
@@ -53,9 +68,10 @@ export class SecondBrainView extends ItemView {
     this.scene?.resize();
   }
 
-  private rebuild() {
+  rebuild() {
     if (!this.scene) return;
-    this.graph = buildGraph(this.app);
+    this.graph = this.plugin.preview ? previewGraph() : buildGraph(this.app, this.plugin.settings);
+    this.badgeEl.toggleClass("is-visible", this.plugin.preview);
     this.scene.setGraph(this.graph);
   }
 
@@ -73,7 +89,7 @@ export class SecondBrainView extends ItemView {
 
   private openNote(i: number, evt: MouseEvent) {
     const n = this.graph?.nodes[i];
-    if (!n) return;
+    if (!n || this.graph?.source === "preview") return;
     const file = this.app.vault.getFileByPath(n.id);
     if (!file) return;
     // Never replace the brain view itself. Plain click: reveal the note if it

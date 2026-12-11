@@ -53,3 +53,76 @@
 .sb-hover.is-visible {
   opacity: 1;
 }
+
+/* ---- folder / area labels ---- */
+.sb-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.sb-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px 3px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #f4eaff;
+  background: rgba(14, 8, 22, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(6px);
+  white-space: nowrap;
+  transition: opacity 200ms ease;
+  will-change: transform;
+}
+
+.sb-label-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--sb-dot, #ff4fd8);
+  box-shadow: 0 0 6px var(--sb-dot, #ff4fd8);
+}
+
+.sb-label-sub {
+  font-weight: 500;
+  color: rgba(244, 234, 255, 0.5);
+}
+
+.sb-label.sb-tag {
+  background: transparent;
+  border-color: transparent;
+  backdrop-filter: none;
+  font-size: 10px;
+  font-weight: 500;
+  color: rgba(244, 234, 255, 0.55);
+}
+
+/* ---- preview badge ---- */
+.sb-badge {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #ffd6f6;
+  background: rgba(255, 79, 216, 0.14);
+  border: 1px solid rgba(255, 79, 216, 0.45);
+  display: none;
+}
+
+.sb-badge.is-visible {
+  display: block;
+}
