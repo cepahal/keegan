@@ -145,35 +145,92 @@ const radial: Form = {
 };
 
 // ---------------------------------------------------------------- Galaxy
-const TILT = 0.32;
-function tilt(x: number, y: number, z: number, out: Vec3 | Float32Array, o = 0) {
-  const c = Math.cos(TILT), s = Math.sin(TILT);
-  out[o] = x; out[o + 1] = y * c - z * s; out[o + 2] = y * s + z * c;
-}
+/**
+ * Galaxy: a flat disk that spins in place, seen from about 30° above. Every note
+ * travels its own orbit, tipped a little differently from its neighbours, and
+ * its dust traces that orbit, so the disk fills with thin crossing rings. Areas
+ * sit in bands from the core outward; the core is a warm, dense bulge.
+ */
 const galaxy: Form = {
   id: "galaxy",
   label: "Galaxy",
   layout(c) {
-    const arm = (gi: number) => (2 * Math.PI * gi) / c.groups;
-    const twist = 0.026;
-    const nodes = new Float32Array(c.n * 3);
+    const G = Math.max(1, c.groups);
+    // per-note orbit: radius, phase, inclination and the line it tips about
+    const R = new Float32Array(c.n), PH = new Float32Array(c.n);
+    const SI = new Float32Array(c.n), CI = new Float32Array(c.n), SO = new Float32Array(c.n), CO = new Float32Array(c.n);
+    // notes share a few rings per area, so each ring's dust forms one continuous streak.
+    // Small vaults have little dust: fewer rings, a tighter disk, brighter dust.
+    const ringOf = (i: number, gi: number) => {
+      const per = c.groupSize[gi] >= 8 ? 3 : c.groupSize[gi] >= 4 ? 2 : 1;
+      return `${gi}:${Math.min(per - 1, (c.rankInGroup[i] * per) | 0)}`;
+    };
+    const fit = 0.5 + 0.5 * Math.min(1, c.n / 100);
     for (const nd of c.g.nodes) {
-      const f = (c.idxInGroup[nd.index] + 0.5) / c.groupSize[nd.group];
-      const r = 22 + f * 160;
-      const th = arm(nd.group) + r * twist + (h01(nd.id) - 0.5) * 0.35;
-      tilt(Math.cos(th) * r, (h01(nd.id + "y") - 0.5) * 6, Math.sin(th) * r, nodes, nd.index * 3);
+      const i = nd.index, gi = nd.group;
+      const ring = ringOf(i, gi);
+      const band = G > 1 ? Math.pow(gi / (G - 1), 0.8) : 0.5;
+      R[i] = fit * (95 + band * 330 + (h01("r" + ring) - 0.5) * 80) + (h01(nd.id + "r") - 0.5) * 5;
+      PH[i] = 2 * Math.PI * (c.rankInGroup[i] * 2.7 + gi * 0.382 + h01(nd.id) * 0.1);
+      const inc = (h01("i" + ring) - 0.5) * 0.55 + (h01(nd.id + "i") - 0.5) * 0.04;
+      const om = 2 * Math.PI * h01("o" + ring) + (h01(nd.id + "o") - 0.5) * 0.08;
+      SI[i] = Math.sin(inc); CI[i] = Math.cos(inc); SO[i] = Math.sin(om); CO[i] = Math.cos(om);
     }
+    // one note stands for each ring, so every ring gets an even share of dust
+    const seen = new Map<string, number>();
+    for (const nd of c.g.nodes) {
+      const key = ringOf(nd.index, nd.group);
+      if (!seen.has(key)) seen.set(key, nd.index);
+    }
+    const rings = Int32Array.from(seen.values());
+    // a point on note i's orbit at angle phi, pushed out by dr and up by dy
+    const orbit = (i: number, phi: number, dr: number, dy: number, out: Vec3 | Float32Array, o = 0) => {
+      const r = R[i] + dr;
+      const x = r * Math.cos(phi), zf = r * Math.sin(phi);
+      const y = -zf * SI[i] + dy, z = zf * CI[i];
+      out[o] = x * CO[i] + z * SO[i];
+      out[o + 1] = y;
+      out[o + 2] = -x * SO[i] + z * CO[i];
+    };
+    const nodes = new Float32Array(c.n * 3);
+    for (let i = 0; i < c.n; i++) orbit(i, PH[i], 0, 0, nodes, i * 3);
+
     const dust = fillDust(c, nodes, (o, u, k, out) => {
-      if (u[k] < 0.22) { // bulge
-        tilt(gauss(u[k + 1], u[k + 2]) * 16, gauss(u[k + 3], u[k + 4]) * 7, gauss(u[k + 5], u[k + 1]) * 16, out);
+      const pick = u[k];
+      if (pick < 0.1) {
+        // warm core: a flattened bulge
+        const s = 10 + 16 * u[k + 5];
+        out[0] = gauss(u[k + 1], u[k + 2]) * s;
+        out[1] = gauss(u[k + 3], u[k + 4]) * s * 0.38;
+        out[2] = gauss(u[k + 2], u[k + 5]) * s;
         return;
       }
-      const r = Math.min(230, -Math.log(Math.max(u[k + 1], 1e-4)) * 55 + 8);
-      const th = arm(c.g.nodes[o].group) + r * twist + gauss(u[k + 2], u[k + 3]) * 0.32;
-      const y = gauss(u[k + 4], u[k + 5]) * (0.6 + 3 * (1 - r / 240));
-      tilt(Math.cos(th) * r, y, Math.sin(th) * r, out);
+      if (pick < 0.15) {
+        // faint haze across the whole disk
+        const r = fit * Math.min(480, -Math.log(Math.max(u[k + 1], 1e-4)) * 150 + 10);
+        const th = 2 * Math.PI * u[k + 2];
+        out[0] = Math.cos(th) * r; out[1] = gauss(u[k + 3], u[k + 4]) * 2.2; out[2] = Math.sin(th) * r;
+        return;
+      }
+      // the note's orbit trail: brightest near the note, a thin ring the whole way round
+      const near = u[k + 1] < 0.25;
+      if (!near) o = rings[Math.min(rings.length - 1, (u[k + 4] * rings.length) | 0)];
+      const phi = near ? PH[o] + gauss(u[k + 2], u[k + 3]) * 0.55 : 2 * Math.PI * u[k + 2];
+      orbit(o, phi, gauss(u[k + 4], u[k + 5]) * (near ? 2 : 0.45), gauss(u[k + 5], u[k + 3]) * (near ? 0.8 : 0.3), out);
     });
-    return { nodes, dust, anchors: centroidAnchors(c, nodes, 12), dustGain: 0.85 };
+
+    // labels ride on each area's best-connected note, just above it
+    const best = new Int32Array(G).fill(-1);
+    for (const nd of c.g.nodes) {
+      const b = best[nd.group];
+      if (b < 0 || nd.degree > c.g.nodes[b].degree) best[nd.group] = nd.index;
+    }
+    const anchors: Anchor[] = c.g.stats.areas.map((a, gi) => {
+      const i = best[gi];
+      const pos: Vec3 = i >= 0 ? [nodes[i * 3], nodes[i * 3 + 1] + 9, nodes[i * 3 + 2]] : [0, 0, 0];
+      return { key: `g:${a.name}`, text: a.name, sub: String(a.count), group: gi, pos };
+    });
+    return { nodes, dust, anchors, dustGain: 1.7 * Math.min(2, Math.max(1, Math.sqrt(12000 / Math.max(1, c.D)))), pitch: 0.36 };
   },
 };
 

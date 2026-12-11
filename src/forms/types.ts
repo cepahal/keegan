@@ -19,6 +19,8 @@ export interface Layout {
   dustGain?: number;
   /** flat forms (Blocks, Timeline) turn to face the camera and sway instead of spinning */
   planar?: boolean;
+  /** camera pitch (radians) this form is best seen from; the camera eases there on switch */
+  pitch?: number;
 }
 
 /** Precomputed, form-independent facts every form can lean on. */

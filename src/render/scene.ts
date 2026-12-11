@@ -718,6 +718,12 @@ export class BrainScene {
       this.anchorsFrom.set(a.key, cur);
     }
     const lay = this.formLayout(this.formId);
+    // some forms read best from a particular height (Galaxy from above): ease there,
+    // and back to the usual height when leaving them
+    const prevPitch = this.layout?.pitch;
+    if (!this.dragging && (lay.pitch !== undefined || prevPitch !== undefined)) {
+      this.camGoal = { yaw: this.yaw, pitch: lay.pitch ?? 0.22 };
+    }
     this.layout = lay;
     this.dustGain = lay.dustGain ?? 1;
     if (this.dust) (this.dust.material as THREE.ShaderMaterial).uniforms.uIntensity.value = this.theme.dustIntensity * this.dustGain * this.dens.dust;
