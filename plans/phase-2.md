@@ -132,3 +132,6 @@ Open issues for later phases
 - Year form is a streak on kepano (all notes Aug–Sep 2023); fine with spread-out dates.
 - Auto-rotation and live morph animation not watched on screen: the Obsidian window stays behind Chrome by request.
 - Small areas (kepano has 34) only get a label in the top 12; Phase 3's left panel lists them all.
+
+### Live check in the desktop app (after the Chrome restriction lifted)
+Obsidian brought to the front: 61 fps, auto-rotation 0.06 rad/s, real drag and wheel zoom respond, real hover shows the HackDuke pill, real click focuses the existing HackDuke tab (no duplicate), and the Orbs → Brain morph eases 0 → 1 over ~1.2 s (89 frames). `result/live-morph.jpg`. No errors.
