@@ -102,7 +102,7 @@ It doesn't touch note text, fonts or editor layout.
 - Mobile.
 - Editing notes from inside the brain.
 
-## Results (2026-12-11)
+## Results (2026-12-11, approved)
 
 All checks ran live in the Obsidian desktop app. I used real clicks and keys through computer use, and read the numbers with `obsidian eval`. Screenshots are in `second-brain-reference/result/phase4/`.
 

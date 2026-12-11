@@ -48,3 +48,6 @@ This phase also covers:
 - **Vault setup:** the `area` property convention, documented in the README. The sections themselves are built in Phase 2.
 
 **Done when:** all of the above work, the final comparison screenshots are saved in `../second-brain-reference/result/`, and the README is written.
+
+## Status (2026-12-11)
+All four phases are built and approved. The panels were restyled in clay after Phase 3, and Galaxy was reworked to match frame 04 at the end of Phase 4. Each phase's results are in `plans/phase-N.md`, and the final comparison is `../second-brain-reference/result/phase4/final-vs-video.jpg`. Nothing has been pushed.
