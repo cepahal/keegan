@@ -1,8 +1,9 @@
-import { Notice, Plugin, WorkspaceLeaf, debounce } from "obsidian";
+import { Notice, Plugin, WorkspaceLeaf, debounce, normalizePath } from "obsidian";
 import { SecondBrainView, VIEW_TYPE } from "./view";
 import { buildGraph } from "./data/graph";
 import { FORMS } from "./forms/forms";
-import { THEMES } from "./themes";
+import { THEMES, getTheme } from "./themes";
+import claySnippet from "../snippets/second-brain-clay.css";
 import { mergeSettings, SBSettings } from "./settings";
 
 export default class SecondBrainPlugin extends Plugin {
@@ -20,6 +21,7 @@ export default class SecondBrainPlugin extends Plugin {
     this.settings = mergeSettings(await this.loadData());
 
     this.registerView(VIEW_TYPE, (leaf) => new SecondBrainView(leaf, this));
+    this.paintShellAccent();
 
     this.addRibbonIcon("brain-circuit", "Open Second Brain", () => this.openView());
     this.addCommand({ id: "open", name: "Open Second Brain", callback: () => this.openView() });
@@ -58,6 +60,11 @@ export default class SecondBrainPlugin extends Plugin {
       },
     });
     this.addCommand({
+      id: "install-clay-snippet",
+      name: "Install clay look for the rest of Obsidian (CSS snippet)",
+      callback: () => this.installSnippet(),
+    });
+    this.addCommand({
       id: "log-stats",
       name: "Log graph stats (dev)",
       callback: () => console.log("[second-brain] stats", buildGraph(this.app, this.settings).stats),
@@ -66,6 +73,35 @@ export default class SecondBrainPlugin extends Plugin {
 
   onunload() {
     this.saveSoon.run();
+    document.body.style.removeProperty("--sb-shell-accent");
+    document.body.style.removeProperty("--sb-shell-ink");
+  }
+
+  /** The clay snippet's accent follows the brain's theme. */
+  paintShellAccent() {
+    document.body.style.setProperty("--sb-shell-accent", getTheme(this.settings.theme).accent);
+    document.body.style.setProperty("--sb-shell-ink", "#1a0f22");
+  }
+
+  static SNIPPET = "second-brain-clay";
+
+  /** Write the clay snippet to .obsidian/snippets. It stays off until you turn it on. */
+  async installSnippet() {
+    const adapter = this.app.vault.adapter;
+    const dir = normalizePath(`${this.app.vault.configDir}/snippets`);
+    const path = `${dir}/${SecondBrainPlugin.SNIPPET}.css`;
+    if (!(await adapter.exists(dir))) await adapter.mkdir(dir);
+    const had = await adapter.exists(path);
+    await adapter.write(path, claySnippet);
+    const css = (this.app as unknown as { customCss?: { requestLoadSnippets?: () => void; enabledSnippets?: Set<string> } }).customCss;
+    css?.requestLoadSnippets?.();
+    const on = css?.enabledSnippets?.has(SecondBrainPlugin.SNIPPET);
+    new Notice(
+      on
+        ? `Second Brain: clay snippet ${had ? "updated" : "installed"} (it is on).`
+        : `Second Brain: clay snippet ${had ? "updated" : "installed"}. Turn it on in Settings → Appearance → CSS snippets → ${SecondBrainPlugin.SNIPPET}.`,
+      9000
+    );
   }
 
   views(): SecondBrainView[] {
@@ -78,6 +114,7 @@ export default class SecondBrainPlugin extends Plugin {
   /** Change settings, push the change to every open brain, and save shortly after. */
   update(patch: Partial<SBSettings>) {
     Object.assign(this.settings, patch);
+    if (patch.theme !== undefined) this.paintShellAccent();
     this.views().forEach((v) => v.applySettings(patch));
     this.saveSoon();
   }

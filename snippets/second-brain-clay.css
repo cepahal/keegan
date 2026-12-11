@@ -1,0 +1,238 @@
+/*
+ * Second Brain · clay shell
+ *
+ * Claymorphism for Obsidian's own chrome: tabs, ribbon, file tree selection, search,
+ * buttons, toggles, dropdowns, menus, modals, the command palette and the status bar.
+ * It does not touch note text, fonts or the editor layout.
+ *
+ * Installed by the Second Brain plugin and OFF until you turn it on in
+ * Settings → Appearance → CSS snippets. Turn it off to get stock Obsidian back.
+ *
+ * The accent follows the Second Brain theme (the plugin sets --sb-shell-accent);
+ * without the plugin it falls back to your Obsidian accent colour.
+ */
+
+body {
+  --clay-accent-c: var(--sb-shell-accent, var(--interactive-accent));
+  --clay-ink: var(--sb-shell-ink, var(--text-on-accent));
+  --clay-r-lg: 22px;
+  --clay-r-md: 14px;
+  --clay-r-sm: 10px;
+}
+
+body.theme-dark {
+  --clay-base: color-mix(in srgb, var(--clay-accent-c) 7%, var(--background-secondary));
+  --clay-hi: color-mix(in srgb, var(--clay-accent-c) 10%, color-mix(in srgb, var(--background-secondary) 85%, white));
+  --clay-lo: color-mix(in srgb, var(--clay-accent-c) 4%, var(--background-primary));
+  --clay-raised:
+    inset 2px 3px 4px rgba(255, 255, 255, 0.07),
+    inset -3px -4px 8px rgba(0, 0, 0, 0.4),
+    6px 10px 22px rgba(0, 0, 0, 0.45);
+  --clay-raised-sm:
+    inset 1.5px 2px 3px rgba(255, 255, 255, 0.08),
+    inset -2px -3px 5px rgba(0, 0, 0, 0.38),
+    2px 4px 9px rgba(0, 0, 0, 0.38);
+  --clay-pressed:
+    inset 3px 4px 7px rgba(0, 0, 0, 0.5),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.04);
+}
+
+body.theme-light {
+  --clay-base: color-mix(in srgb, var(--clay-accent-c) 6%, var(--background-secondary));
+  --clay-hi: color-mix(in srgb, var(--clay-accent-c) 5%, var(--background-primary));
+  --clay-lo: color-mix(in srgb, var(--clay-accent-c) 5%, color-mix(in srgb, var(--background-secondary) 92%, black));
+  --clay-raised:
+    inset 2px 3px 4px rgba(255, 255, 255, 0.85),
+    inset -3px -4px 8px rgba(40, 20, 60, 0.1),
+    6px 10px 22px rgba(40, 20, 60, 0.16);
+  --clay-raised-sm:
+    inset 1.5px 2px 3px rgba(255, 255, 255, 0.9),
+    inset -2px -3px 5px rgba(40, 20, 60, 0.1),
+    2px 4px 9px rgba(40, 20, 60, 0.14);
+  --clay-pressed:
+    inset 3px 4px 7px rgba(40, 20, 60, 0.16),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.85);
+}
+
+body {
+  --clay-accent-raised:
+    inset 2px 3px 5px rgba(255, 255, 255, 0.45),
+    inset -3px -4px 7px rgba(0, 0, 0, 0.22),
+    0 5px 14px color-mix(in srgb, var(--clay-accent-c) 38%, transparent);
+}
+
+/* ---------------------------------------------------------------- tabs */
+.workspace-tab-header-container {
+  border-bottom: none;
+}
+.workspace .mod-root .workspace-tab-header,
+.workspace-tab-header {
+  border-radius: var(--clay-r-md);
+}
+.workspace-tab-header::before,
+.workspace-tab-header::after {
+  display: none !important;
+}
+.workspace-tab-header.is-active {
+  background: var(--clay-hi) !important;
+  box-shadow: var(--clay-raised-sm);
+}
+.workspace-tab-header.is-active.mod-active .workspace-tab-header-inner-title {
+  color: var(--text-normal);
+}
+.workspace-tab-header:not(.is-active):hover {
+  background: var(--clay-base);
+}
+
+/* ---------------------------------------------------------------- ribbon and small icon buttons */
+.workspace-ribbon .side-dock-ribbon-action,
+.workspace-ribbon .clickable-icon {
+  border-radius: var(--clay-r-sm);
+}
+.workspace-ribbon .side-dock-ribbon-action:hover,
+.workspace-ribbon .clickable-icon:hover {
+  background: var(--clay-hi);
+  box-shadow: var(--clay-raised-sm);
+}
+.nav-action-button.is-active,
+.clickable-icon.is-active {
+  background: var(--clay-hi);
+  box-shadow: var(--clay-raised-sm);
+  border-radius: var(--clay-r-sm);
+}
+
+/* ---------------------------------------------------------------- file tree */
+.tree-item-self,
+.nav-file-title,
+.nav-folder-title {
+  border-radius: var(--clay-r-sm);
+}
+.tree-item-self.is-active,
+.nav-file-title.is-active,
+.tree-item-self.is-selected {
+  background: color-mix(in srgb, var(--clay-accent-c) 22%, var(--clay-hi)) !important;
+  box-shadow: var(--clay-raised-sm);
+  color: var(--text-normal);
+}
+
+/* ---------------------------------------------------------------- search boxes */
+.search-input-container input,
+.prompt-input-container input,
+input.prompt-input {
+  border: none !important;
+  border-radius: 999px;
+  background: var(--clay-lo);
+  box-shadow: var(--clay-pressed);
+}
+.search-input-container input:focus,
+.prompt-input-container input:focus,
+input.prompt-input:focus {
+  box-shadow: var(--clay-pressed), 0 0 0 2px var(--clay-accent-c);
+}
+
+/* ---------------------------------------------------------------- buttons */
+button:not(.clickable-icon):not([class*="sb-"]):not(.mod-cta):not(.mod-warning) {
+  border: none;
+  border-radius: var(--clay-r-md);
+  background: var(--clay-hi);
+  box-shadow: var(--clay-raised-sm);
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+button.mod-cta {
+  border: none;
+  border-radius: var(--clay-r-md);
+  background: var(--clay-accent-c);
+  color: var(--clay-ink);
+  box-shadow: var(--clay-accent-raised);
+}
+button.mod-warning {
+  border: none;
+  border-radius: var(--clay-r-md);
+  box-shadow: inset 2px 3px 5px rgba(255, 255, 255, 0.35), inset -3px -4px 7px rgba(0, 0, 0, 0.25);
+}
+button:not(.clickable-icon):not([class*="sb-"]):hover {
+  transform: translateY(-1px);
+}
+button:not(.clickable-icon):not([class*="sb-"]):active {
+  transform: translateY(1px);
+  box-shadow: var(--clay-pressed);
+}
+
+/* ---------------------------------------------------------------- dropdowns */
+.dropdown:not([class*="sb-"]) {
+  border: none;
+  border-radius: 999px;
+  background-color: var(--clay-hi);
+  box-shadow: var(--clay-raised-sm);
+}
+
+/* ---------------------------------------------------------------- toggles */
+.checkbox-container {
+  background: var(--clay-lo);
+  box-shadow: var(--clay-pressed);
+  border: none;
+}
+.checkbox-container.is-enabled {
+  background: var(--clay-accent-c);
+  box-shadow: inset 2px 3px 5px rgba(0, 0, 0, 0.25), inset -2px -2px 4px rgba(255, 255, 255, 0.25);
+}
+.checkbox-container::after {
+  box-shadow: inset 1.5px 2px 3px rgba(255, 255, 255, 0.85), inset -2px -2px 3px rgba(60, 40, 80, 0.3), 1px 2px 4px rgba(0, 0, 0, 0.35);
+}
+
+/* ---------------------------------------------------------------- menus, modals, command palette */
+.menu {
+  border: none;
+  border-radius: 18px;
+  background: var(--clay-base);
+  box-shadow: var(--clay-raised);
+  padding: 6px;
+}
+.menu-item {
+  border-radius: var(--clay-r-sm);
+}
+.menu-item.selected:not(.is-disabled):not(.is-label),
+.menu-item:hover:not(.is-disabled):not(.is-label) {
+  background: var(--clay-hi);
+  box-shadow: var(--clay-raised-sm);
+}
+
+.modal,
+.prompt {
+  border: none;
+  border-radius: 26px;
+  background: var(--clay-base);
+  box-shadow: var(--clay-raised);
+}
+.modal.mod-settings .vertical-tab-header {
+  background: var(--clay-lo);
+}
+.vertical-tab-nav-item {
+  border-radius: var(--clay-r-sm);
+}
+.vertical-tab-nav-item.is-active {
+  background: color-mix(in srgb, var(--clay-accent-c) 22%, var(--clay-hi));
+  box-shadow: var(--clay-raised-sm);
+  color: var(--text-normal);
+}
+.suggestion-item {
+  border-radius: var(--clay-r-md);
+}
+.suggestion-item.is-selected {
+  background: var(--clay-hi);
+  box-shadow: var(--clay-raised-sm);
+}
+.suggestion-container {
+  border: none;
+  border-radius: 18px;
+  background: var(--clay-base);
+  box-shadow: var(--clay-raised);
+}
+
+/* ---------------------------------------------------------------- status bar */
+.status-bar {
+  border: none;
+  border-radius: 16px 0 0 0;
+  background: var(--clay-base);
+  box-shadow: var(--clay-raised-sm);
+}

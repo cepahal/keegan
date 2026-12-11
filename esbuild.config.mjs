@@ -36,6 +36,7 @@ const ctx = await esbuild.context({
   minify: prod,
   treeShaking: true,
   outfile: "main.js",
+  loader: { ".css": "text" }, // the clay snippet is bundled as a string
   plugins: [copyToVault],
 });
 
