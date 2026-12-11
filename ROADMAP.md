@@ -21,6 +21,10 @@ Scaffold the plugin. Read the vault into a graph model and render it as glowing 
 - **Six themes:** Aurora, Ember, Ice, Synthwave, Classic and Mono.
 - **Folder pill labels** with counts.
 
+This phase also covers:
+- a read-only preview of kepano's template vault, which replaces the demo data;
+- your vault's three sections, with folders, Bases and templates: Interviews & Writing, Hackathons, and Projects & Hardware.
+
 **Done when:** each form and theme can be selected from a temporary command or menu, and each one visually resembles its reference frame.
 
 ## Phase 3: Panels and chrome
@@ -41,6 +45,6 @@ Scaffold the plugin. Read the vault into a graph model and render it as glowing 
 - **Screenshot export:** saves a PNG into the vault.
 - **Performance:** checked with about 2,000 notes.
 - **Shell styling:** an optional CSS snippet for the rest of Obsidian.
-- **Vault setup:** PARA folders and an `area` property convention, documented in the README.
+- **Vault setup:** the `area` property convention, documented in the README. The sections themselves are built in Phase 2.
 
 **Done when:** all of the above work, the final comparison screenshots are saved in `../second-brain-reference/result/`, and the README is written.
