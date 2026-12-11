@@ -1,22 +1,17 @@
-import { Notice, Plugin, WorkspaceLeaf } from "obsidian";
+import { Notice, Plugin, WorkspaceLeaf, debounce } from "obsidian";
 import { SecondBrainView, VIEW_TYPE } from "./view";
 import { buildGraph } from "./data/graph";
 import { FORMS } from "./forms/forms";
-import { THEMES, getTheme } from "./themes";
-import { DEFAULT_SETTINGS, SBSettings } from "./settings";
+import { THEMES } from "./themes";
+import { mergeSettings, SBSettings } from "./settings";
 
 export default class SecondBrainPlugin extends Plugin {
-  settings: SBSettings = { ...DEFAULT_SETTINGS };
+  settings: SBSettings = mergeSettings(null);
   preview = false;
+  private saveSoon = debounce(() => this.saveData(this.settings), 400, true);
 
   async onload() {
-    const saved = (await this.loadData()) ?? {};
-    this.settings = {
-      ...DEFAULT_SETTINGS,
-      ...saved,
-      folderAreas: { ...DEFAULT_SETTINGS.folderAreas, ...(saved.folderAreas ?? {}) },
-      fileAreas: { ...DEFAULT_SETTINGS.fileAreas, ...(saved.fileAreas ?? {}) },
-    };
+    this.settings = mergeSettings(await this.loadData());
 
     this.registerView(VIEW_TYPE, (leaf) => new SecondBrainView(leaf, this));
 
@@ -24,18 +19,10 @@ export default class SecondBrainPlugin extends Plugin {
     this.addCommand({ id: "open", name: "Open Second Brain", callback: () => this.openView() });
 
     for (const f of FORMS) {
-      this.addCommand({
-        id: `form-${f.id}`,
-        name: `Form → ${f.label}`,
-        callback: () => this.setForm(f.id),
-      });
+      this.addCommand({ id: `form-${f.id}`, name: `Form → ${f.label}`, callback: () => this.update({ form: f.id }) });
     }
     for (const t of THEMES) {
-      this.addCommand({
-        id: `theme-${t.id}`,
-        name: `Theme → ${t.label}`,
-        callback: () => this.setTheme(t.id),
-      });
+      this.addCommand({ id: `theme-${t.id}`, name: `Theme → ${t.label}`, callback: () => this.update({ theme: t.id }) });
     }
     this.addCommand({
       id: "preview-kepano",
@@ -53,6 +40,10 @@ export default class SecondBrainPlugin extends Plugin {
     });
   }
 
+  onunload() {
+    this.saveSoon.run();
+  }
+
   views(): SecondBrainView[] {
     return this.app.workspace
       .getLeavesOfType(VIEW_TYPE)
@@ -60,19 +51,17 @@ export default class SecondBrainPlugin extends Plugin {
       .filter((v): v is SecondBrainView => v instanceof SecondBrainView);
   }
 
-  async update(patch: Partial<SBSettings>) {
+  /** Change settings, push the change to every open brain, and save shortly after. */
+  update(patch: Partial<SBSettings>) {
     Object.assign(this.settings, patch);
+    this.views().forEach((v) => v.applySettings(patch));
+    this.saveSoon();
+  }
+
+  /** Save right away (tests and shutdown). */
+  async flush() {
+    this.saveSoon.cancel();
     await this.saveData(this.settings);
-  }
-
-  async setForm(id: string) {
-    this.views().forEach((v) => v.scene?.setForm(id));
-    await this.update({ form: id });
-  }
-
-  async setTheme(id: string) {
-    this.views().forEach((v) => v.scene?.setTheme(getTheme(id)));
-    await this.update({ theme: id });
   }
 
   async openView() {
