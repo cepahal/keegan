@@ -285,6 +285,7 @@ export class BrainScene {
 
   /** Finish any tween and draw one frame, even if the window is hidden. */
   renderNow() {
+    this.ensureSize();
     this.morphT = this.colorT = 1;
     this.tick(0);
     this.composer.render(0);
@@ -437,9 +438,18 @@ export class BrainScene {
 
   // ------------------------------------------------------------ frame
 
+  /** Resizes if the host changed size without a ResizeObserver callback (e.g. while hidden). */
+  private ensureSize() {
+    if (this.host.clientWidth !== this.sizeW || this.host.clientHeight !== this.sizeH) this.resize();
+  }
+  private sizeW = 0;
+  private sizeH = 0;
+
   resize() {
     const w = Math.max(1, this.host.clientWidth);
     const h = Math.max(1, this.host.clientHeight);
+    this.sizeW = this.host.clientWidth;
+    this.sizeH = this.host.clientHeight;
     this.renderer.setSize(w, h, false);
     this.composer.setSize(w, h);
     this.bloom.setSize(w, h);
@@ -458,6 +468,7 @@ export class BrainScene {
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
     if (document.hidden || !this.host.isShown()) return;
+    this.ensureSize();
     this.tick(dt);
     this.composer.render(dt);
   };

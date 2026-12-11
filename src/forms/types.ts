@@ -64,7 +64,13 @@ export function makeCtx(g: SBGraph): FormCtx {
   }
   const span = Math.max(1, g.stats.newest - g.stats.oldest);
   const dateNorm = new Float32Array(n);
-  for (const node of g.nodes) dateNorm[node.index] = (node.created - g.stats.oldest) / span;
+  if (span < 86_400_000) {
+    // everything made within a day: spread evenly by creation order instead
+    const order = [...g.nodes].sort((a, b) => a.created - b.created || a.index - b.index);
+    order.forEach((node, k) => (dateNorm[node.index] = n > 1 ? k / (n - 1) : 0.5));
+  } else {
+    for (const node of g.nodes) dateNorm[node.index] = (node.created - g.stats.oldest) / span;
+  }
 
   // Dust budget: a cloud per note (bigger for hubs) + a sprinkle per link.
   const perNode = g.nodes.map((nd) => 140 + Math.min(nd.degree, 20) * 24);
