@@ -1106,3 +1106,106 @@
   transform: translateY(1px);
   box-shadow: var(--clay-pressed) !important;
 }
+
+/* ------------------------------------------------------------------ settings tab (clay) */
+.sb-settings {
+  --sb-accent: var(--sb-shell-accent, var(--interactive-accent));
+}
+.sb-settings-lead {
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--background-secondary);
+  box-shadow: inset 2px 3px 6px rgba(0, 0, 0, 0.25), inset -2px -2px 4px rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+.sb-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 18px;
+}
+.sb-rule {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 16px;
+  background: var(--background-secondary);
+  box-shadow: inset 1.5px 2px 3px rgba(255, 255, 255, 0.06), inset -2px -3px 6px rgba(0, 0, 0, 0.3), 3px 5px 12px rgba(0, 0, 0, 0.25);
+}
+.sb-rule input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  border: none !important;
+  border-radius: 999px !important;
+  padding: 0 12px !important;
+  background: var(--background-primary) !important;
+  box-shadow: inset 2px 3px 6px rgba(0, 0, 0, 0.35), inset -2px -2px 4px rgba(255, 255, 255, 0.04) !important;
+}
+.sb-rule input:focus {
+  box-shadow: inset 2px 3px 6px rgba(0, 0, 0, 0.35), 0 0 0 2px var(--sb-accent) !important;
+}
+.sb-rule-arrow {
+  color: var(--text-muted);
+  font-weight: 800;
+}
+.sb-rule-del,
+.sb-chip-x button {
+  width: 30px;
+  height: 30px;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 11px !important;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  background: var(--background-modifier-hover) !important;
+  box-shadow: inset 1.5px 2px 3px rgba(255, 255, 255, 0.08), inset -2px -3px 5px rgba(0, 0, 0, 0.3), 2px 3px 6px rgba(0, 0, 0, 0.3) !important;
+}
+.sb-rule-add {
+  align-self: flex-start;
+  height: 32px;
+  padding: 0 14px !important;
+  border: none !important;
+  border-radius: 999px !important;
+  font-weight: 700;
+  cursor: pointer;
+  color: #1a0f22 !important;
+  background: var(--sb-accent) !important;
+  box-shadow: inset 2px 3px 5px rgba(255, 255, 255, 0.45), inset -3px -4px 7px rgba(0, 0, 0, 0.22), 0 5px 14px color-mix(in srgb, var(--sb-accent) 35%, transparent) !important;
+}
+.sb-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 18px;
+}
+.sb-chip-x {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 12px;
+  border-radius: 999px;
+  font-weight: 700;
+  background: var(--background-secondary);
+  box-shadow: inset 1.5px 2px 3px rgba(255, 255, 255, 0.06), inset -2px -3px 6px rgba(0, 0, 0, 0.3), 3px 5px 12px rgba(0, 0, 0, 0.25);
+}
+.sb-chip-x:not(:has(button)) {
+  padding-right: 12px;
+}
+.sb-chip-x button {
+  width: 24px;
+  height: 24px;
+  border-radius: 50% !important;
+  font-size: 13px;
+}
+.sb-settings .sb-select {
+  height: 32px !important;
+  border-radius: 999px !important;
+  border: none !important;
+  padding: 0 28px 0 14px !important;
+  box-shadow: inset 1.5px 2px 3px rgba(255, 255, 255, 0.08), inset -2px -3px 5px rgba(0, 0, 0, 0.3), 2px 4px 9px rgba(0, 0, 0, 0.3) !important;
+}

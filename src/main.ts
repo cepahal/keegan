@@ -4,6 +4,7 @@ import { buildGraph } from "./data/graph";
 import { FORMS } from "./forms/forms";
 import { THEMES, getTheme } from "./themes";
 import claySnippet from "../snippets/second-brain-clay.css";
+import { SecondBrainSettingTab } from "./ui/settingtab";
 import { mergeSettings, SBSettings } from "./settings";
 
 export default class SecondBrainPlugin extends Plugin {
@@ -22,6 +23,7 @@ export default class SecondBrainPlugin extends Plugin {
 
     this.registerView(VIEW_TYPE, (leaf) => new SecondBrainView(leaf, this));
     this.paintShellAccent();
+    this.addSettingTab(new SecondBrainSettingTab(this.app, this));
 
     this.addRibbonIcon("brain-circuit", "Open Second Brain", () => this.openView());
     this.addCommand({ id: "open", name: "Open Second Brain", callback: () => this.openView() });
@@ -117,6 +119,16 @@ export default class SecondBrainPlugin extends Plugin {
     if (patch.theme !== undefined) this.paintShellAccent();
     this.views().forEach((v) => v.applySettings(patch));
     this.saveSoon();
+  }
+
+  saveSettingsSoon() {
+    this.saveSoon();
+  }
+
+  /** Area rules or excluded folders changed: rebuild what the brains show. */
+  rulesChanged() {
+    if (this.offline) return;
+    this.views().forEach((v) => v.rebuild());
   }
 
   /** Save right away (tests and shutdown). */

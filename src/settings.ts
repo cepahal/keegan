@@ -72,8 +72,9 @@ export function mergeSettings(saved: Partial<SBSettings> | null | undefined): SB
     ...s,
     show: { ...d.show, ...(s.show ?? {}) },
     panels: { ...d.panels, ...(s.panels ?? {}) },
-    folderAreas: { ...d.folderAreas, ...(s.folderAreas ?? {}) },
-    fileAreas: { ...d.fileAreas, ...(s.fileAreas ?? {}) },
+    // saved rules are the whole list (a rule you removed stays removed)
+    folderAreas: { ...(s.folderAreas ?? d.folderAreas) },
+    fileAreas: { ...(s.fileAreas ?? d.fileAreas) },
     exclude,
   };
 }
