@@ -1,0 +1,9 @@
+{
+  "id": "second-brain",
+  "name": "Second Brain",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "See your vault as a glowing 3D second brain, with forms, themes and time travel.",
+  "author": "grant",
+  "isDesktopOnly": true
+}
