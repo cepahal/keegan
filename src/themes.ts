@@ -9,11 +9,14 @@ export interface Theme {
   /** how far note cores are pushed toward white (0–1) */
   coreWhite: number;
   dustIntensity: number;
+  /** UI accent for panels and pills */
+  accent: string;
 }
 
 export const THEMES: Theme[] = [
   {
     id: "aurora",
+    accent: "#4fffb0",
     label: "Aurora",
     bg: ["#0f3330", "#071a18", "#020605"],
     palette: ["#4fffb0", "#3de0ff", "#b07bff", "#7dff6b", "#ff7bd9", "#c8fff0", "#5fa8ff", "#e6ff7b"],
@@ -24,6 +27,7 @@ export const THEMES: Theme[] = [
   },
   {
     id: "ember",
+    accent: "#ff8a3d",
     label: "Ember",
     bg: ["#3d1a0b", "#1b0c06", "#060302"],
     palette: ["#ffb347", "#ff7a3d", "#ffd27a", "#ff5f6d", "#ffe0b0", "#e8834a", "#fff1d6", "#ff9a8b"],
@@ -34,6 +38,7 @@ export const THEMES: Theme[] = [
   },
   {
     id: "ice",
+    accent: "#6cc7ff",
     label: "Ice",
     bg: ["#14304d", "#09182b", "#03070d"],
     palette: ["#bfeaff", "#7fd4ff", "#e8f7ff", "#5fb8ff", "#a8c8ff", "#ffffff", "#8ff0ff", "#6fa0ff"],
@@ -44,6 +49,7 @@ export const THEMES: Theme[] = [
   },
   {
     id: "synthwave",
+    accent: "#ff4fd8",
     label: "Synthwave",
     bg: ["#2a0f3a", "#150820", "#050307"],
     palette: ["#ff4fd8", "#4fd8ff", "#a66bff", "#ff6b9a", "#6b8cff", "#f2e9ff", "#ff9f4f", "#4fffb0"],
@@ -54,6 +60,7 @@ export const THEMES: Theme[] = [
   },
   {
     id: "classic",
+    accent: "#8b7bff",
     label: "Classic",
     bg: ["#26262c", "#161619", "#0b0b0d"],
     palette: ["#a882ff", "#6b8cff", "#f2f2f2", "#4fd8ff", "#ff6b9a", "#c9b6ff", "#7ddc8f", "#ffb86b"],
@@ -64,6 +71,7 @@ export const THEMES: Theme[] = [
   },
   {
     id: "mono",
+    accent: "#e8e8e8",
     label: "Mono",
     bg: ["#141416", "#08080a", "#020202"],
     palette: ["#ffffff", "#d9d9d9", "#bfbfbf", "#ececec", "#a9a9a9", "#f6f6f6", "#cfcfcf", "#9b9b9b"],

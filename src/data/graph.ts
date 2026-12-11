@@ -27,15 +27,19 @@ export interface SBStats {
   notes: number;
   links: number;
   avgLinks: number;
-  top: { title: string; degree: number; area: string }[];
+  top: { index: number; title: string; degree: number; area: string }[];
   orphans: number;
   busiestMonth: { label: string; count: number } | null;
   thisMonth: number;
   lastMonth: number;
   oldest: number;
   newest: number;
+  /** the groups forms lay out by: areas, or folders after regroup() */
   areas: SBGroup[];
   folders: SBGroup[];
+  /** always the areas, whatever the grouping */
+  byArea: SBGroup[];
+  groupedBy: "area" | "folder";
 }
 
 export interface SBGraph {
@@ -165,7 +169,7 @@ function computeStats(nodes: SBNode[], links: SBLink[], areas: SBGroup[]): SBSta
     top: [...nodes]
       .sort((a, b) => b.degree - a.degree)
       .slice(0, 5)
-      .map((n) => ({ title: n.title, degree: n.degree, area: n.area })),
+      .map((n) => ({ index: n.index, title: n.title, degree: n.degree, area: n.area })),
     orphans: nodes.filter((n) => n.degree === 0).length,
     busiestMonth: busiest,
     thisMonth: byMonth.get(`${now.getFullYear()}-${now.getMonth()}`) ?? 0,
@@ -174,7 +178,18 @@ function computeStats(nodes: SBNode[], links: SBLink[], areas: SBGroup[]): SBSta
     newest: Number.isFinite(newest) ? newest : Date.now(),
     areas,
     folders: countBy(nodes, (n) => n.folder),
+    byArea: areas,
+    groupedBy: "area",
   };
+}
+
+/** Same graph, with layout groups taken from folders or areas. */
+export function regroup(g: SBGraph, by: "area" | "folder"): SBGraph {
+  if (g.stats.groupedBy === by) return g;
+  const list = by === "folder" ? g.stats.folders : g.stats.byArea;
+  const idx = new Map(list.map((x, i) => [x.name, i]));
+  const nodes = g.nodes.map((n) => ({ ...n, group: idx.get(by === "folder" ? n.folder : n.area) ?? 0 }));
+  return { ...g, nodes, stats: { ...g.stats, areas: list, groupedBy: by } };
 }
 
 export function monthLabel(t: number): string {
