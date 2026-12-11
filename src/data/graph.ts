@@ -1,11 +1,13 @@
-import { App, TFile } from "obsidian";
+import { App } from "obsidian";
+import type { SBSettings } from "../settings";
 
 export interface SBNode {
   index: number;
   id: string; // vault path
   title: string;
   folder: string; // top-level folder, or "Root"
-  area: string; // frontmatter `area`, falling back to folder
+  area: string;
+  group: number; // index into stats.areas
   created: number; // ms epoch
   modified: number;
   degree: number;
@@ -30,6 +32,8 @@ export interface SBStats {
   busiestMonth: { label: string; count: number } | null;
   thisMonth: number;
   lastMonth: number;
+  oldest: number;
+  newest: number;
   areas: SBGroup[];
   folders: SBGroup[];
 }
@@ -38,6 +42,16 @@ export interface SBGraph {
   nodes: SBNode[];
   links: SBLink[];
   stats: SBStats;
+  source: "vault" | "preview";
+}
+
+export interface RawNote {
+  id: string;
+  title: string;
+  folder: string;
+  area: string;
+  created: number;
+  modified: number;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -49,66 +63,91 @@ function parseDate(v: unknown): number | null {
 }
 
 function firstString(v: unknown): string | null {
-  if (typeof v === "string" && v.trim()) return v.trim();
-  if (Array.isArray(v) && typeof v[0] === "string" && v[0].trim()) return v[0].trim();
-  return null;
+  const s = Array.isArray(v) ? v[0] : v;
+  if (typeof s !== "string" || !s.trim()) return null;
+  return s.trim().replace(/^\[\[|\]\]$/g, "").split("|")[0];
 }
 
-export function buildGraph(app: App): SBGraph {
-  const files = app.vault.getMarkdownFiles();
-  const index = new Map<string, number>();
-  const nodes: SBNode[] = files.map((f: TFile, i) => {
-    index.set(f.path, i);
+export function topFolder(path: string): string {
+  const slash = path.indexOf("/");
+  return slash > 0 ? path.slice(0, slash) : "Root";
+}
+
+export function buildGraph(app: App, s: SBSettings): SBGraph {
+  const files = app.vault.getMarkdownFiles().filter((f) => !s.exclude.includes(topFolder(f.path)));
+  const notes: RawNote[] = files.map((f) => {
     const fm = app.metadataCache.getFileCache(f)?.frontmatter ?? {};
-    const slash = f.path.indexOf("/");
-    const folder = slash > 0 ? f.path.slice(0, slash) : "Root";
-    const created = parseDate(fm.created) ?? parseDate(fm.date) ?? f.stat.ctime;
+    const folder = topFolder(f.path);
+    const area =
+      s.fileAreas[f.path] ?? firstString(fm.area) ?? s.folderAreas[folder] ?? folder;
     return {
-      index: i,
       id: f.path,
       title: f.basename,
       folder,
-      area: firstString(fm.area) ?? folder,
-      created,
+      area,
+      created: parseDate(fm.created) ?? parseDate(fm.date) ?? f.stat.ctime,
       modified: f.stat.mtime,
-      degree: 0,
     };
   });
-
-  // Undirected, de-duplicated links between existing notes.
-  const seen = new Set<string>();
-  const links: SBLink[] = [];
+  const index = new Map(notes.map((n, i) => [n.id, i]));
+  const pairs: [number, number][] = [];
   const resolved = app.metadataCache.resolvedLinks;
   for (const src in resolved) {
-    const s = index.get(src);
-    if (s === undefined) continue;
+    const a = index.get(src);
+    if (a === undefined) continue;
     for (const dst in resolved[src]) {
-      const t = index.get(dst);
-      if (t === undefined || t === s) continue;
-      const key = s < t ? `${s}|${t}` : `${t}|${s}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      links.push({ source: s, target: t });
-      nodes[s].degree++;
-      nodes[t].degree++;
+      const b = index.get(dst);
+      if (b !== undefined) pairs.push([a, b]);
     }
   }
-
-  return { nodes, links, stats: computeStats(nodes, links) };
+  return assembleGraph(notes, pairs, "vault");
 }
 
-function countBy(nodes: SBNode[], key: (n: SBNode) => string): SBGroup[] {
+/** Turns raw notes + directed link pairs into the deduplicated, indexed graph. */
+export function assembleGraph(
+  notes: RawNote[],
+  pairs: [number, number][],
+  source: SBGraph["source"]
+): SBGraph {
+  const areas = countBy(notes, (n) => n.area);
+  const areaIdx = new Map(areas.map((a, i) => [a.name, i]));
+  const nodes: SBNode[] = notes.map((n, i) => ({
+    ...n,
+    index: i,
+    group: areaIdx.get(n.area) ?? 0,
+    degree: 0,
+  }));
+  const seen = new Set<string>();
+  const links: SBLink[] = [];
+  for (const [s, t] of pairs) {
+    if (s === t) continue;
+    const key = s < t ? `${s}|${t}` : `${t}|${s}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    links.push({ source: s, target: t });
+    nodes[s].degree++;
+    nodes[t].degree++;
+  }
+  return { nodes, links, stats: computeStats(nodes, links, areas), source };
+}
+
+function countBy<T>(items: T[], key: (n: T) => string): SBGroup[] {
   const m = new Map<string, number>();
-  for (const n of nodes) m.set(key(n), (m.get(key(n)) ?? 0) + 1);
-  return [...m.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+  for (const n of items) m.set(key(n), (m.get(key(n)) ?? 0) + 1);
+  return [...m.entries()]
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
-function computeStats(nodes: SBNode[], links: SBLink[]): SBStats {
+function computeStats(nodes: SBNode[], links: SBLink[], areas: SBGroup[]): SBStats {
   const byMonth = new Map<string, number>();
+  let oldest = Infinity, newest = -Infinity;
   for (const n of nodes) {
     const d = new Date(n.created);
     const k = `${d.getFullYear()}-${d.getMonth()}`;
     byMonth.set(k, (byMonth.get(k) ?? 0) + 1);
+    oldest = Math.min(oldest, n.created);
+    newest = Math.max(newest, n.created);
   }
   let busiest: SBStats["busiestMonth"] = null;
   for (const [k, count] of byMonth) {
@@ -118,10 +157,7 @@ function computeStats(nodes: SBNode[], links: SBLink[]): SBStats {
     }
   }
   const now = new Date();
-  const thisKey = `${now.getFullYear()}-${now.getMonth()}`;
   const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  const lastKey = `${prev.getFullYear()}-${prev.getMonth()}`;
-
   return {
     notes: nodes.length,
     links: links.length,
@@ -132,9 +168,16 @@ function computeStats(nodes: SBNode[], links: SBLink[]): SBStats {
       .map((n) => ({ title: n.title, degree: n.degree, area: n.area })),
     orphans: nodes.filter((n) => n.degree === 0).length,
     busiestMonth: busiest,
-    thisMonth: byMonth.get(thisKey) ?? 0,
-    lastMonth: byMonth.get(lastKey) ?? 0,
-    areas: countBy(nodes, (n) => n.area),
+    thisMonth: byMonth.get(`${now.getFullYear()}-${now.getMonth()}`) ?? 0,
+    lastMonth: byMonth.get(`${prev.getFullYear()}-${prev.getMonth()}`) ?? 0,
+    oldest: Number.isFinite(oldest) ? oldest : Date.now(),
+    newest: Number.isFinite(newest) ? newest : Date.now(),
+    areas,
     folders: countBy(nodes, (n) => n.folder),
   };
+}
+
+export function monthLabel(t: number): string {
+  const d = new Date(t);
+  return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 }

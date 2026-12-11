@@ -36,13 +36,13 @@ export function forceLayout(g: SBGraph, radius = 120): Float32Array<ArrayBuffer>
   const pos = new Float32Array(n * 3);
   if (!n) return pos;
 
-  const folders = g.stats.folders.map((f) => f.name);
+  const folders = g.stats.areas.map((f) => f.name);
   const centre = new Map<string, [number, number, number]>();
   folders.forEach((f, i) => centre.set(f, fibSphere(i, folders.length, radius)));
 
   for (const node of g.nodes) {
     const r = rng(hash(node.id));
-    const c = centre.get(node.folder) ?? [0, 0, 0];
+    const c = centre.get(node.area) ?? [0, 0, 0];
     const spread = radius * 0.35;
     pos[node.index * 3] = c[0] + (r() - 0.5) * spread;
     pos[node.index * 3 + 1] = c[1] + (r() - 0.5) * spread;
@@ -78,7 +78,7 @@ export function forceLayout(g: SBGraph, radius = 120): Float32Array<ArrayBuffer>
     }
     // pull toward folder centre
     for (const node of g.nodes) {
-      const c = centre.get(node.folder) ?? [0, 0, 0];
+      const c = centre.get(node.area) ?? [0, 0, 0];
       const i = node.index * 3;
       vel[i] += (c[0] - pos[i]) * 0.01 * alpha;
       vel[i + 1] += (c[1] - pos[i + 1]) * 0.01 * alpha;

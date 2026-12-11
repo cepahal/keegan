@@ -11,6 +11,7 @@
     "isolatedModules": true,
     "allowSyntheticDefaultImports": true,
     "importHelpers": true,
+    "resolveJsonModule": true,
     "sourceMap": false
   },
   "include": ["src/**/*.ts"]
