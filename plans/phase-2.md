@@ -111,3 +111,24 @@ This is moved up from Phase 4 because you asked for it now. It changes your `cep
 
 ## Phase review
 I show you the form and theme screenshots next to their reference frames, the commits, and any open issues.
+
+## Results (2026-12-11)
+
+| Check | Result |
+|---|---|
+| Build + reload, `dev:errors` | Pass, none |
+| Layout cost per form (103-note preview) | Pass, 12–32 ms; Clusters 91 ms first time, then cached (~10 ms) |
+| Eight forms on kepano preview | Pass, `result/phase2-forms/forms-sheet.jpg` |
+| Themes (Ice, Ember, Mono, Aurora, Classic) | Pass, `result/phase2-forms/themes-sheet.jpg`; Mono retuned to near-black |
+| Labels follow clusters, overlaps fade | Pass, top 12 areas labelled |
+| Form/theme/zoom remembered across reload | Pass (galaxy/ember/1.4 survived); preview is session-only |
+| Preview toggle | Pass, 103 notes / 83 links, badge shown, clicks ignored |
+| T7 sections | Pass: 4 folders, 4 hub notes, 4 Bases open with no errors, 4 templates, Templates core plugin pointed at `Templates/` |
+| Interviews.md moved with links intact | Pass, still resolves to the Youphoria note |
+| HackDuke.md untouched, own area | Pass, file hash unchanged; shows as "HackDuke" cluster |
+| Yogurt/ not moved | Pass, mapped to Interviews & Writing by rule |
+
+Open issues for later phases
+- Year form is a streak on kepano (all notes Aug–Sep 2023); fine with spread-out dates.
+- Auto-rotation and live morph animation not watched on screen: the Obsidian window stays behind Chrome by request.
+- Small areas (kepano has 34) only get a label in the top 12; Phase 3's left panel lists them all.
