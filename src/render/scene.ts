@@ -496,7 +496,7 @@ export class BrainScene {
       const w = g.measureText(text).width + 22 * pr, h = 20 * pr;
       g.globalAlpha = el.style.opacity === "0.2" ? 0.25 : 1;
       if (!tag) {
-        g.fillStyle = "rgba(14,8,22,0.8)";
+        g.fillStyle = getComputedStyle(el).backgroundColor || "rgba(26,20,36,0.95)";
         g.beginPath();
         g.roundRect(x - w / 2, y - h / 2, w, h, h / 2);
         g.fill();
