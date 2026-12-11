@@ -1,6 +1,7 @@
 import { ItemView, WorkspaceLeaf, debounce, getAllTags, Keymap, Notice, normalizePath, setIcon, TFile } from "obsidian";
 import { buildGraph, regroup, SBGraph } from "./data/graph";
 import { previewGraph, PREVIEW_LABEL } from "./data/preview";
+import { syntheticGraph } from "./data/synthetic";
 import { BrainScene } from "./render/scene";
 import { getTheme } from "./themes";
 import type { SBSettings } from "./settings";
@@ -119,10 +120,10 @@ export class SecondBrainView extends ItemView {
     this.applySettings(this.s, false);
 
     const rebuild = debounce(() => this.rebuild(), 800, true);
-    this.registerEvent(this.app.metadataCache.on("resolved", () => !this.plugin.preview && rebuild()));
-    this.registerEvent(this.app.vault.on("create", () => !this.plugin.preview && rebuild()));
-    this.registerEvent(this.app.vault.on("delete", () => !this.plugin.preview && rebuild()));
-    this.registerEvent(this.app.vault.on("rename", () => !this.plugin.preview && rebuild()));
+    this.registerEvent(this.app.metadataCache.on("resolved", () => !this.plugin.offline && rebuild()));
+    this.registerEvent(this.app.vault.on("create", () => !this.plugin.offline && rebuild()));
+    this.registerEvent(this.app.vault.on("delete", () => !this.plugin.offline && rebuild()));
+    this.registerEvent(this.app.vault.on("rename", () => !this.plugin.offline && rebuild()));
     this.registerDomEvent(document, "keydown", (e) => this.onKey(e));
     const ro = new ResizeObserver(() => this.applyWidth());
     ro.observe(root);
@@ -185,8 +186,10 @@ export class SecondBrainView extends ItemView {
 
   rebuild() {
     if (!this.scene) return;
-    this.base = this.plugin.preview ? previewGraph() : buildGraph(this.app, this.s);
-    this.badgeEl.toggleClass("is-visible", this.plugin.preview);
+    const p = this.plugin;
+    this.base = p.synthetic ? syntheticGraph(p.synthetic) : p.preview ? previewGraph() : buildGraph(this.app, this.s);
+    this.badgeEl.setText(p.synthetic ? `Scale test · ${p.synthetic.toLocaleString()} made-up notes` : `Preview · ${PREVIEW_LABEL}`);
+    this.badgeEl.toggleClass("is-visible", p.offline);
     this.useGraph(regroup(this.base, this.s.groupBy));
   }
 

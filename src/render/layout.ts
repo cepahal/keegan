@@ -27,14 +27,26 @@ export function fibSphere(i: number, n: number, r: number): [number, number, num
 }
 
 /**
- * Placeholder Phase-1 layout: folder centres on a sphere, notes scattered
- * around their folder, then relaxed with link springs + local repulsion.
- * Returns a flat xyz array, one triple per node.
+ * Notes start around their area's centre on a sphere, then relax with link springs
+ * and local repulsion. `forceSim` runs it a tick at a time so it can be spread over
+ * idle frames; `forceLayout` runs it to the end.
  */
 export function forceLayout(g: SBGraph, radius = 120): Float32Array<ArrayBuffer> {
+  const sim = forceSim(g, radius);
+  while (!sim.step()) { /* run to the end */ }
+  return sim.pos;
+}
+
+export interface ForceSim {
+  pos: Float32Array<ArrayBuffer>;
+  /** one tick; true once finished (positions then recentred) */
+  step(): boolean;
+}
+
+export function forceSim(g: SBGraph, radius = 120): ForceSim {
   const n = g.nodes.length;
   const pos = new Float32Array(n * 3);
-  if (!n) return pos;
+  if (!n) return { pos, step: () => true };
 
   const folders = g.stats.areas.map((f) => f.name);
   const centre = new Map<string, [number, number, number]>();
@@ -52,19 +64,38 @@ export function forceLayout(g: SBGraph, radius = 120): Float32Array<ArrayBuffer>
   const ticks = Math.max(20, Math.min(250, Math.floor(4e7 / (n * n + 1))));
   const vel = new Float32Array(n * 3);
   const ideal = radius * 0.25;
-  for (let t = 0; t < ticks; t++) {
+  const cell = ideal * 3, cut2 = cell * cell;
+  const key = (x: number, y: number, z: number) => ((x + 512) * 1024 + (y + 512)) * 1024 + (z + 512);
+  const cx = new Int32Array(n), cy = new Int32Array(n), cz = new Int32Array(n);
+  let t = 0;
+
+  const tick = () => {
     const alpha = 1 - t / ticks;
-    // repulsion (O(n²), capped by tick count above)
+    // repulsion between notes closer than 3 × ideal; a grid of that cell size finds
+    // exactly those pairs without testing every pair
+    const grid = new Map<number, number[]>();
     for (let i = 0; i < n; i++) {
-      for (let j = i + 1; j < n; j++) {
-        const dx = pos[i * 3] - pos[j * 3];
-        const dy = pos[i * 3 + 1] - pos[j * 3 + 1];
-        const dz = pos[i * 3 + 2] - pos[j * 3 + 2];
-        const d2 = dx * dx + dy * dy + dz * dz + 0.01;
-        if (d2 > ideal * ideal * 9) continue;
-        const f = (ideal * ideal * 0.6) / d2 * alpha;
-        vel[i * 3] += dx * f * 0.05; vel[i * 3 + 1] += dy * f * 0.05; vel[i * 3 + 2] += dz * f * 0.05;
-        vel[j * 3] -= dx * f * 0.05; vel[j * 3 + 1] -= dy * f * 0.05; vel[j * 3 + 2] -= dz * f * 0.05;
+      cx[i] = Math.floor(pos[i * 3] / cell); cy[i] = Math.floor(pos[i * 3 + 1] / cell); cz[i] = Math.floor(pos[i * 3 + 2] / cell);
+      const k = key(cx[i], cy[i], cz[i]);
+      const list = grid.get(k);
+      if (list) list.push(i);
+      else grid.set(k, [i]);
+    }
+    for (let i = 0; i < n; i++) {
+      for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) for (let oz = -1; oz <= 1; oz++) {
+        const list = grid.get(key(cx[i] + ox, cy[i] + oy, cz[i] + oz));
+        if (!list) continue;
+        for (const j of list) {
+          if (j <= i) continue;
+          const dx = pos[i * 3] - pos[j * 3];
+          const dy = pos[i * 3 + 1] - pos[j * 3 + 1];
+          const dz = pos[i * 3 + 2] - pos[j * 3 + 2];
+          const d2 = dx * dx + dy * dy + dz * dz + 0.01;
+          if (d2 > cut2) continue;
+          const f = (ideal * ideal * 0.6) / d2 * alpha;
+          vel[i * 3] += dx * f * 0.05; vel[i * 3 + 1] += dy * f * 0.05; vel[i * 3 + 2] += dz * f * 0.05;
+          vel[j * 3] -= dx * f * 0.05; vel[j * 3 + 1] -= dy * f * 0.05; vel[j * 3 + 2] -= dz * f * 0.05;
+        }
       }
     }
     // link springs
@@ -76,7 +107,7 @@ export function forceLayout(g: SBGraph, radius = 120): Float32Array<ArrayBuffer>
       vel[a] += dx * f; vel[a + 1] += dy * f; vel[a + 2] += dz * f;
       vel[b] -= dx * f; vel[b + 1] -= dy * f; vel[b + 2] -= dz * f;
     }
-    // pull toward folder centre
+    // pull toward the area centre
     for (const node of g.nodes) {
       const c = centre.get(node.area) ?? [0, 0, 0];
       const i = node.index * 3;
@@ -88,15 +119,24 @@ export function forceLayout(g: SBGraph, radius = 120): Float32Array<ArrayBuffer>
       pos[i] += vel[i];
       vel[i] *= 0.6;
     }
-  }
-  // Recentre on the centroid so the camera orbits the middle of the graph.
-  let cx = 0, cy = 0, cz = 0;
-  for (let i = 0; i < n; i++) {
-    cx += pos[i * 3]; cy += pos[i * 3 + 1]; cz += pos[i * 3 + 2];
-  }
-  cx /= n; cy /= n; cz /= n;
-  for (let i = 0; i < n; i++) {
-    pos[i * 3] -= cx; pos[i * 3 + 1] -= cy; pos[i * 3 + 2] -= cz;
-  }
-  return pos;
+  };
+
+  const finish = () => {
+    // recentre on the centroid so the camera orbits the middle of the graph
+    let mx = 0, my = 0, mz = 0;
+    for (let i = 0; i < n; i++) { mx += pos[i * 3]; my += pos[i * 3 + 1]; mz += pos[i * 3 + 2]; }
+    mx /= n; my /= n; mz /= n;
+    for (let i = 0; i < n; i++) { pos[i * 3] -= mx; pos[i * 3 + 1] -= my; pos[i * 3 + 2] -= mz; }
+  };
+
+  return {
+    pos,
+    step() {
+      if (t >= ticks) return true;
+      tick();
+      t++;
+      if (t >= ticks) { finish(); return true; }
+      return false;
+    },
+  };
 }

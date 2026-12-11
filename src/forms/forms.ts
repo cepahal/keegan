@@ -1,5 +1,5 @@
 import { monthLabel } from "../data/graph";
-import { fibSphere, forceLayout, hash } from "../render/layout";
+import { fibSphere, forceSim, ForceSim, hash } from "../render/layout";
 import {
   Anchor, Form, FormCtx, Layout, Vec3,
   centroidAnchors, fillDust, gauss, sphereDir,
@@ -8,14 +8,40 @@ import {
 const h01 = (s: string) => (hash(s) % 10000) / 10000;
 
 // ---------------------------------------------------------------- Clusters
-const forceCache = new WeakMap<FormCtx, Float32Array>();
+// The force simulation is the slow part and depends only on notes, areas and links,
+// so it is kept across rebuilds (an edit that changes none of those reuses it).
+let force: { key: string; sim: ForceSim; done: boolean } | null = null;
+function forceKey(c: FormCtx): string {
+  let h = 2166136261;
+  const mix = (v: number) => (h = Math.imul(h ^ v, 16777619));
+  for (const n of c.g.nodes) { mix(hash(n.id)); mix(n.group); }
+  for (const l of c.g.links) { mix(l.source); mix(l.target); }
+  return `${c.g.nodes.length}|${c.g.links.length}|${h >>> 0}`;
+}
+function forceFor(c: FormCtx) {
+  const key = forceKey(c);
+  if (force?.key !== key) force = { key, sim: forceSim(c.g), done: false };
+  return force;
+}
+
+/**
+ * Advance the Clusters simulation for up to `budgetMs`, so it is ready before anyone
+ * asks for it. Returns true once it is finished.
+ */
+export function warmClusters(c: FormCtx, budgetMs: number): boolean {
+  const f = forceFor(c);
+  const end = performance.now() + budgetMs;
+  while (!f.done && performance.now() < end) f.done = f.sim.step();
+  return f.done;
+}
+
 const clusters: Form = {
   id: "clusters",
   label: "Clusters",
   layout(c) {
-    // the force simulation is the slow part; it only depends on the graph
-    let nodes = forceCache.get(c);
-    if (!nodes) forceCache.set(c, (nodes = forceLayout(c.g)));
+    const f = forceFor(c);
+    while (!f.done) f.done = f.sim.step();
+    const nodes = f.sim.pos;
     const dust = fillDust(c, nodes, (o, u, k, out) => {
       const s = 9 + Math.sqrt(c.g.nodes[o].degree) * 4;
       out[0] = nodes[o * 3] + gauss(u[k], u[k + 1]) * s;
@@ -294,12 +320,14 @@ const year: Form = {
   label: "Year",
   layout(c) {
     const minY = new Date(c.g.stats.oldest).getFullYear();
-    const place = (i: number) => {
-      const d = new Date(c.g.nodes[i].created);
-      const th = ((d.getMonth() + (d.getDate() - 1) / 31) / 12) * 2 * Math.PI - Math.PI / 2;
-      const r = 80 + (d.getFullYear() - minY) * 40 + c.g.nodes[i].group * 3;
-      return { th, r };
-    };
+    // angle and radius per note, worked out once (dust asks for them ~150k times)
+    const TH = new Float32Array(c.n), R = new Float32Array(c.n);
+    for (const nd of c.g.nodes) {
+      const d = new Date(nd.created);
+      TH[nd.index] = ((d.getMonth() + (d.getDate() - 1) / 31) / 12) * 2 * Math.PI - Math.PI / 2;
+      R[nd.index] = 80 + (d.getFullYear() - minY) * 40 + nd.group * 3;
+    }
+    const place = (i: number) => ({ th: TH[i], r: R[i] });
     const yOf = (gi: number) => (gi - (c.groups - 1) / 2) * 5;
     const nodes = new Float32Array(c.n * 3);
     for (const nd of c.g.nodes) {
@@ -308,7 +336,7 @@ const year: Form = {
       nodes.set([Math.cos(th + j) * r, yOf(nd.group), Math.sin(th + j) * r], nd.index * 3);
     }
     const dust = fillDust(c, nodes, (o, u, k, out) => {
-      const { th, r } = place(o);
+      const th = TH[o], r = R[o];
       const t = th + gauss(u[k], u[k + 1]) * 0.07;
       const rr = r + gauss(u[k + 2], u[k + 3]) * 3;
       out[0] = Math.cos(t) * rr; out[1] = yOf(c.g.nodes[o].group) + gauss(u[k + 4], u[k + 5]) * 2; out[2] = Math.sin(t) * rr;

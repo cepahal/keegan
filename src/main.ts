@@ -8,6 +8,12 @@ import { mergeSettings, SBSettings } from "./settings";
 export default class SecondBrainPlugin extends Plugin {
   settings: SBSettings = mergeSettings(null);
   preview = false;
+  /** dev scale test: number of synthetic notes shown instead of the vault, 0 = off */
+  synthetic = 0;
+  /** showing something other than this vault (kepano preview or scale test) */
+  get offline() {
+    return this.preview || this.synthetic > 0;
+  }
   private saveSoon = debounce(() => this.saveData(this.settings), 400, true);
 
   async onload() {
@@ -29,6 +35,7 @@ export default class SecondBrainPlugin extends Plugin {
       name: "Preview kepano vault (toggle)",
       callback: () => {
         this.preview = !this.preview;
+        this.synthetic = 0;
         this.views().forEach((v) => v.rebuild());
         new Notice(this.preview ? "Second Brain: previewing kepano's vault" : "Second Brain: back to your vault");
       },
@@ -39,6 +46,15 @@ export default class SecondBrainPlugin extends Plugin {
       callback: async () => {
         await this.openView();
         this.views()[0]?.toggleTimeTravel();
+      },
+    });
+    this.addCommand({
+      id: "scale-test",
+      name: "Scale test: 2,000 made-up notes (toggle, dev)",
+      callback: () => {
+        this.synthetic = this.synthetic ? 0 : 2000;
+        this.preview = false;
+        this.views().forEach((v) => v.rebuild());
       },
     });
     this.addCommand({

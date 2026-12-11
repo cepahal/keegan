@@ -5,7 +5,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import type { SBGraph } from "../data/graph";
 import { makeCtx, FormCtx, Layout, Anchor } from "../forms/types";
-import { runForm } from "../forms/forms";
+import { FORMS, runForm, warmClusters } from "../forms/forms";
 import { getTheme, Theme } from "../themes";
 import type { ColorBy, ShowSettings } from "../settings";
 
@@ -309,7 +309,62 @@ export class BrainScene {
 
   // ------------------------------------------------------------ public API
 
+  /** Notes, groups, dates and links: everything the layout and colours depend on. */
+  private static fingerprint(g: SBGraph): string {
+    let h = 2166136261;
+    const mix = (v: number) => (h = Math.imul(h ^ (v | 0), 16777619));
+    for (const n of g.nodes) {
+      for (let i = 0; i < n.id.length; i++) mix(n.id.charCodeAt(i));
+      mix(n.group); mix(n.created / 1000); mix(n.area.length); mix(n.folder.length);
+    }
+    for (const l of g.links) { mix(l.source); mix(l.target); }
+    return `${g.nodes.length}|${g.links.length}|${g.stats.groupedBy}|${h >>> 0}`;
+  }
+  private print = "";
+  private dens = { node: 1, dust: 1, line: 1 };
+  private layoutCache = new Map<string, Layout>();
+  private warmId = 0;
+
+  /** Run the Clusters simulation a few ms per idle frame until done. */
+  private warm() {
+    cancelAnimationFrame(this.warmId);
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const go = () => {
+      if (this.disposed || ctx !== this.ctx || !ctx) return;
+      if (!warmClusters(ctx, 6)) this.warmId = requestAnimationFrame(go);
+      else this.warmForms(ctx);
+    };
+    this.warmId = requestAnimationFrame(go);
+  }
+
+  /** Then lay out the other forms one per idle moment, so switching never stalls. */
+  private warmForms(ctx: FormCtx) {
+    const next = FORMS.map((f) => f.id).find((id) => !this.layoutCache.has(id));
+    if (!next || this.disposed || ctx !== this.ctx) return;
+    const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+    const run = () => {
+      if (this.disposed || ctx !== this.ctx || this.morphT < 1 || this.dragging) {
+        // busy (morphing or being dragged): try again later
+        window.setTimeout(() => this.warmForms(ctx), 500);
+        return;
+      }
+      this.formLayout(next);
+      this.warmForms(ctx);
+    };
+    if (idle) idle(run, { timeout: 3000 });
+    else window.setTimeout(run, 200);
+  }
+
   setGraph(g: SBGraph) {
+    const print = BrainScene.fingerprint(g);
+    if (this.graph && print === this.print) {
+      // only things the scene doesn't draw changed (e.g. a note's text): keep everything
+      this.graph = g;
+      return;
+    }
+    this.print = print;
+    this.layoutCache.clear();
     const ctx = makeCtx(g);
     const old = this.graph;
     const reuse =
@@ -325,16 +380,25 @@ export class BrainScene {
       this.computeBrain();
       this.applyLayout(false);
       this.applyColors(false);
+      this.warm();
       return;
     }
     this.clearObjects();
+    // additive light piles up in big vaults: dim notes, dust and links as they grow,
+    // relative to a ~100-note vault (which keeps full brightness)
+    const n0 = g.nodes.length, L0 = g.links.length;
+    this.dens = {
+      node: Math.min(1, Math.pow(120 / Math.max(1, n0), 0.35)),
+      dust: Math.min(1, Math.sqrt(25_000 / Math.max(1, ctx.D))),
+      line: Math.min(1, Math.sqrt(100 / Math.max(1, L0))),
+    };
     const pr = this.renderer.getPixelRatio();
     const n = g.nodes.length, D = ctx.D, L = g.links.length;
 
     const nGeo = new THREE.BufferGeometry();
     this.mNodes = new Morph(nGeo, n);
     nGeo.setAttribute("aSize", new THREE.BufferAttribute(Float32Array.from(g.nodes, (nd) => 9 + Math.sqrt(nd.degree) * 4), 1));
-    this.nodes = new THREE.Points(nGeo, pointMaterial(this.u, 1, pr));
+    this.nodes = new THREE.Points(nGeo, pointMaterial(this.u, this.dens.node, pr));
 
     const dGeo = new THREE.BufferGeometry();
     this.mDust = new Morph(dGeo, D);
@@ -344,13 +408,13 @@ export class BrainScene {
       ds[i] = ctx.dustLinkB[i] >= 0 ? 1.5 + r * 1.5 : 1.5 + r * 2.5;
     }
     dGeo.setAttribute("aSize", new THREE.BufferAttribute(ds, 1));
-    this.dust = new THREE.Points(dGeo, pointMaterial(this.u, this.theme.dustIntensity, pr));
+    this.dust = new THREE.Points(dGeo, pointMaterial(this.u, this.theme.dustIntensity * this.dens.dust, pr));
 
     const lGeo = new THREE.BufferGeometry();
     this.mLines = new Morph(lGeo, L * 2);
     lGeo.setAttribute("aLinkHi", new THREE.BufferAttribute(new Float32Array(L * 2), 1));
     this.lines = new THREE.LineSegments(lGeo, new THREE.ShaderMaterial({
-      uniforms: { ...this.u, uOpacity: { value: this.theme.linkOpacity }, uAll: { value: this.show.allLinks ? 1 : 0 } },
+      uniforms: { ...this.u, uOpacity: { value: this.theme.linkOpacity * this.dens.line }, uAll: { value: this.show.allLinks ? 1 : 0 } },
       vertexShader: LINE_VERT,
       fragmentShader: LINE_FRAG,
       transparent: true,
@@ -371,6 +435,7 @@ export class BrainScene {
     this.applyColors(true);
     this.applyShow();
     this.resize();
+    this.warm();
   }
 
   setForm(id: string, animate = true) {
@@ -464,20 +529,30 @@ export class BrainScene {
 
   /** Turn the camera toward a note, zoom in, and keep it pinned. */
   flyTo(i: number | null) {
+    const was = this.pinned;
     this.pinned = i;
-    if (i === null) { this.cb.onPinned?.(null, 0, 0); return; }
+    if (i === null) {
+      this.cb.onPinned?.(null, 0, 0);
+      // back to the zoom from before the fly-in
+      if (was !== null && this.zoomBeforePin !== null) this.setZoom(this.zoomBeforePin);
+      this.zoomBeforePin = null;
+      return;
+    }
+    if (was === null) this.zoomBeforePin = this.zoom;
     const p = new THREE.Vector3(this.nodeCur[i * 3], this.nodeCur[i * 3 + 1], this.nodeCur[i * 3 + 2]);
     p.applyMatrix4(this.group.matrixWorld);
     const len = p.length();
     if (len > 1) {
       this.camGoal = { yaw: Math.atan2(p.x, p.z), pitch: Math.max(-0.6, Math.min(0.6, Math.asin(p.y / len))) };
     }
-    this.setZoom(0.6);
-    this.onZoom?.(this.zoom);
+    // a temporary close-up: not saved as your zoom
+    this.setZoom(Math.min(0.6, this.zoomBeforePin ?? 0.6));
   }
+  private zoomBeforePin: number | null = null;
 
   resetCamera() {
     this.pinned = null;
+    this.zoomBeforePin = null;
     this.cb.onPinned?.(null, 0, 0);
     this.camGoal = { yaw: 0.6 + this.group.rotation.y, pitch: 0.22 };
     this.setZoom(1);
@@ -595,8 +670,7 @@ export class BrainScene {
   /** The Brain layout every form can blend back toward. */
   private computeBrain() {
     if (!this.ctx || !this.graph || !this.mNodes || !this.mDust || !this.mLines) return;
-    const lay = runForm("brain", this.ctx);
-    this.recentre(lay);
+    const lay = this.formLayout("brain");
     this.brainLay = lay;
     this.brainFit = Math.max(60, this.extent(lay));
     this.brainAnchors.clear();
@@ -643,11 +717,10 @@ export class BrainScene {
       if (from && !snap) cur.lerpVectors(from, cur, mix);
       this.anchorsFrom.set(a.key, cur);
     }
-    const lay = runForm(this.formId, this.ctx);
-    this.recentre(lay);
+    const lay = this.formLayout(this.formId);
     this.layout = lay;
     this.dustGain = lay.dustGain ?? 1;
-    if (this.dust) (this.dust.material as THREE.ShaderMaterial).uniforms.uIntensity.value = this.theme.dustIntensity * this.dustGain;
+    if (this.dust) (this.dust.material as THREE.ShaderMaterial).uniforms.uIntensity.value = this.theme.dustIntensity * this.dustGain * this.dens.dust;
     // group centroids glide with the morph
     const c = this.centroids(lay.nodes);
     this.u.uGFrom.value.forEach((v, i) => {
@@ -668,6 +741,17 @@ export class BrainScene {
     this.morphT = snap ? 1 : 0;
     this.u.uMix.value = snap ? 1 : 0;
     this.lastLayoutMs = performance.now() - t0;
+  }
+
+  /** A form's layout for the current graph, computed once. */
+  private formLayout(id: string): Layout {
+    let lay = this.layoutCache.get(id);
+    if (!lay) {
+      lay = runForm(id, this.ctx!);
+      this.recentre(lay);
+      this.layoutCache.set(id, lay);
+    }
+    return lay;
   }
 
   /** Camera distance at which everything fills the view with a margin. */
@@ -806,8 +890,8 @@ export class BrainScene {
     this.bloom.strength = t.bloom.strength;
     this.bloom.radius = t.bloom.radius;
     this.bloom.threshold = t.bloom.threshold;
-    if (this.dust) (this.dust.material as THREE.ShaderMaterial).uniforms.uIntensity.value = t.dustIntensity * this.dustGain;
-    if (this.lines) (this.lines.material as THREE.ShaderMaterial).uniforms.uOpacity.value = t.linkOpacity;
+    if (this.dust) (this.dust.material as THREE.ShaderMaterial).uniforms.uIntensity.value = t.dustIntensity * this.dustGain * this.dens.dust;
+    if (this.lines) (this.lines.material as THREE.ShaderMaterial).uniforms.uOpacity.value = t.linkOpacity * this.dens.line;
     this.host.style.setProperty("--sb-bg", t.bg[2]);
   }
 
@@ -1071,6 +1155,7 @@ export class BrainScene {
 
   private onWheel = (e: WheelEvent) => {
     e.preventDefault();
+    this.zoomBeforePin = null; // you chose a zoom: keep it after unpinning
     this.setZoom(this.zoom * Math.exp(e.deltaY * 0.001));
     this.onZoom?.(this.zoom);
   };
@@ -1093,6 +1178,7 @@ export class BrainScene {
   dispose() {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
+    cancelAnimationFrame(this.warmId);
     this.resizeObs.disconnect();
     const el = this.renderer.domElement;
     el.removeEventListener("pointerdown", this.onDown);

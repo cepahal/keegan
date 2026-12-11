@@ -103,9 +103,15 @@ export function makeCtx(g: SBGraph): FormCtx {
   return { g, n, groups, groupSize, idxInGroup, rankInGroup, dateNorm, D, dustOwner, dustLinkB, dustRand };
 }
 
-/** Standard normal from two uniforms. */
+// Box–Muller through lookup tables: dust runs this ~450k times per layout, and
+// 4,096 steps per uniform is far finer than anything visible.
+const LUT = 4096;
+const RAD = Float32Array.from({ length: LUT }, (_, i) => Math.sqrt(-2 * Math.log((i + 0.5) / LUT)));
+const COS = Float32Array.from({ length: LUT }, (_, i) => Math.cos((2 * Math.PI * (i + 0.5)) / LUT));
+
+/** Standard normal from two uniforms in [0, 1). */
 export function gauss(u1: number, u2: number): number {
-  return Math.sqrt(-2 * Math.log(Math.max(u1, 1e-6))) * Math.cos(2 * Math.PI * u2);
+  return RAD[((u1 * LUT) | 0) & (LUT - 1)] * COS[((u2 * LUT) | 0) & (LUT - 1)];
 }
 
 /** Uniform direction on the unit sphere from two uniforms. */
