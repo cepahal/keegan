@@ -9,6 +9,7 @@ export interface TopBarActions {
   onReset(): void;
   onToggleView(): void;
   onToggleChrome(): void;
+  onTimeTravel(): void;
 }
 
 export class TopBar {
@@ -17,6 +18,7 @@ export class TopBar {
   private sub: HTMLElement;
   private viewBtn: HTMLButtonElement;
   private eyeBtn: HTMLButtonElement;
+  private ttBtn: HTMLButtonElement;
 
   constructor(parent: HTMLElement, a: TopBarActions) {
     this.el = parent.createDiv({ cls: "sb-top" });
@@ -51,12 +53,13 @@ export class TopBar {
     this.el.createDiv({ cls: "sb-spacer" });
     const actions = this.el.createDiv({ cls: "sb-actions" });
 
-    const tt = actions.createEl("button", {
-      cls: "sb-pill-btn sb-chrome",
-      attr: { disabled: "true", title: "Coming in Phase 4", "aria-label": "Time travel (coming in Phase 4)" },
-    });
+    const tt = (this.ttBtn = actions.createEl("button", {
+      cls: "sb-pill-btn sb-tt-btn sb-chrome",
+      attr: { title: "Watch your brain grow", "aria-label": "Time travel" },
+    }));
     setIcon(tt.createSpan({ cls: "sb-pill-icon" }), "history");
     tt.createSpan({ text: "Time travel" });
+    tt.addEventListener("click", a.onTimeTravel);
 
     iconButton(actions, "camera", "Save screenshot to vault", "sb-chrome").addEventListener("click", a.onScreenshot);
     iconButton(actions, "rotate-ccw", "Reset camera", "sb-chrome").addEventListener("click", a.onReset);
@@ -72,6 +75,10 @@ export class TopBar {
 
   setCounts(notes: number, links: number) {
     this.sub.setText(`${notes.toLocaleString()} notes · ${links.toLocaleString()} links`);
+  }
+
+  setTimeOpen(open: boolean) {
+    this.ttBtn.toggleClass("is-active", open);
   }
 
   setViewOpen(open: boolean) {

@@ -7,6 +7,7 @@ import type { SBSettings } from "./settings";
 import { TopBar } from "./ui/topbar";
 import { LeftPanel } from "./ui/left";
 import { ViewPanel } from "./ui/viewpanel";
+import { TimeDock } from "./ui/timedock";
 import type SecondBrainPlugin from "./main";
 
 export const VIEW_TYPE = "second-brain-view";
@@ -30,6 +31,9 @@ export class SecondBrainView extends ItemView {
   /** what is open right now; persisted only at full width */
   private shown = { left: true, view: true };
   private hovering = false;
+  private dock!: TimeDock;
+  /** time-travel lookups: notes and links sorted by when they appear */
+  private tl = { noteT: new Float32Array(0), linkT: new Float32Array(0), order: [] as number[] };
 
   constructor(leaf: WorkspaceLeaf, private plugin: SecondBrainPlugin) {
     super(leaf);
@@ -78,7 +82,13 @@ export class SecondBrainView extends ItemView {
       onReset: () => this.scene?.resetCamera(),
       onToggleView: () => this.setOpen({ view: !this.shown.view }),
       onToggleChrome: () => this.plugin.update({ panels: { ...this.s.panels, chrome: !this.s.panels.chrome } }),
+      onTimeTravel: () => this.timeTravel(!this.dock.open),
     });
+    this.dock = new TimeDock(root, {
+      onTime: (t) => this.atTime(t),
+      onClose: () => this.timeTravel(false),
+    });
+    this.register(() => this.dock.destroy());
     this.left = new LeftPanel(root, {
       onFocusArea: (i) => this.scene?.setFocusArea(i),
       onOpenTop: (i, e) => (this.graph?.source === "preview" ? this.scene?.flyTo(i) : this.openNote(i, e)),
@@ -94,7 +104,7 @@ export class SecondBrainView extends ItemView {
       onClose: () => this.setOpen({ view: false }),
     });
     // panels catch their own pointer events, so dragging on them never turns the brain
-    for (const el of [this.top.el, this.left.el, this.right.el, this.leftTab]) {
+    for (const el of [this.top.el, this.left.el, this.right.el, this.leftTab, this.dock.el]) {
       el.addEventListener("wheel", (e) => e.stopPropagation());
     }
 
@@ -151,6 +161,7 @@ export class SecondBrainView extends ItemView {
     if (p.tint !== undefined) { sc.setTint(s.tint, animate); refreshLeft = true; }
     if (p.show !== undefined) sc.setShow(s.show);
     if (p.turning !== undefined || p.speed !== undefined) sc.setMotion(s.turning, s.speed);
+    if (p.speed !== undefined && this.dock) this.dock.speed = s.speed;
     if (p.pointSize !== undefined) sc.setPointSize(s.pointSize);
     if (p.groupBy !== undefined && animate && this.base) this.useGraph(regroup(this.base, s.groupBy));
     if (p.panels !== undefined) {
@@ -179,11 +190,69 @@ export class SecondBrainView extends ItemView {
     const q = this.top.input.value;
     if (q) this.search(q);
     this.renderLeft();
+    this.indexTimeline();
+    if (this.dock.open) this.atTime(this.dock.t);
+  }
+
+  // ------------------------------------------------------------ time travel
+
+  private indexTimeline() {
+    const g = this.graph, sc = this.scene;
+    if (!g || !sc) return;
+    const dn = sc.bornTimes;
+    const order = g.nodes.map((_, i) => i).sort((a, b) => dn[a] - dn[b] || a - b);
+    const linkT = Float32Array.from(g.links, (l) => Math.max(dn[l.source], dn[l.target])).sort();
+    this.tl = { noteT: Float32Array.from(order, (i) => dn[i]), linkT, order };
+  }
+
+  /** How many values in a sorted array are <= t. */
+  private countUpTo(a: Float32Array, t: number) {
+    let lo = 0, hi = a.length;
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      if (a[m] <= t + 1e-6) lo = m + 1;
+      else hi = m;
+    }
+    return lo;
+  }
+
+  toggleTimeTravel() {
+    this.timeTravel(!this.dock.open);
+  }
+
+  private timeTravel(on: boolean) {
+    if (!this.scene || !this.graph) return;
+    this.dock.speed = this.s.speed;
+    this.dock.show(on);
+    this.top.setTimeOpen(on);
+    this.contentEl.toggleClass("sb-timetravel", on);
+    if (on) {
+      this.dock.set(0);
+      this.dock.play();
+    } else {
+      this.scene.setTime(null);
+      const s = this.graph.stats;
+      this.left.setScan(s.notes, s.links);
+    }
+  }
+
+  private atTime(t: number) {
+    const g = this.graph;
+    if (!g || !this.scene) return;
+    this.scene.setTime(t);
+    const notes = this.countUpTo(this.tl.noteT, t);
+    const links = this.countUpTo(this.tl.linkT, t);
+    this.left.setScan(notes, links);
+    const newest = notes > 0 ? g.nodes[this.tl.order[notes - 1]].created : g.stats.oldest;
+    const d = new Date(newest);
+    const date = d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+    this.dock.setReadout(date, `${notes.toLocaleString()} of ${g.stats.notes.toLocaleString()} notes`);
   }
 
   private renderLeft() {
     if (!this.graph || !this.scene) return;
     this.left.render(this.graph, this.scene.areaCss, this.s.form, this.s.panels.scanOpen);
+    if (this.dock?.open) this.atTime(this.dock.t);
   }
 
   // ------------------------------------------------------------ panels and width
@@ -216,7 +285,10 @@ export class SecondBrainView extends ItemView {
     this.top?.setViewOpen(this.shown.view);
     // at full width the panels sit beside the brain; narrower, they float over it
     const docked = this.width === "wide" && this.s.panels.chrome;
-    this.scene?.setInsets(docked && this.shown.left ? 256 : 0, docked && this.shown.view ? 260 : 0);
+    const il = docked && this.shown.left ? 256 : 0, ir = docked && this.shown.view ? 260 : 0;
+    this.scene?.setInsets(il, ir);
+    this.contentEl.style.setProperty("--sb-inset-l", `${il}px`);
+    this.contentEl.style.setProperty("--sb-inset-r", `${ir}px`);
   }
 
   private onKey(e: KeyboardEvent) {
@@ -228,8 +300,14 @@ export class SecondBrainView extends ItemView {
       if (!this.s.panels.chrome) this.plugin.update({ panels: { ...this.s.panels, chrome: true } });
       this.top.input.focus();
       this.top.input.select();
+    } else if (e.key === "Escape" && !typing && this.dock.open) {
+      this.timeTravel(false);
     } else if (e.key === "Escape" && !typing && this.shown.view) {
       this.setOpen({ view: false });
+    } else if (e.key === " " && !typing && this.dock.open) {
+      e.preventDefault();
+      if (this.dock.playing) this.dock.pause();
+      else this.dock.play();
     }
   }
 

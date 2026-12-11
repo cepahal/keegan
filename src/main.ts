@@ -34,6 +34,14 @@ export default class SecondBrainPlugin extends Plugin {
       },
     });
     this.addCommand({
+      id: "time-travel",
+      name: "Time travel (toggle)",
+      callback: async () => {
+        await this.openView();
+        this.views()[0]?.toggleTimeTravel();
+      },
+    });
+    this.addCommand({
       id: "log-stats",
       name: "Log graph stats (dev)",
       callback: () => console.log("[second-brain] stats", buildGraph(this.app, this.settings).stats),

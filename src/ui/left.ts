@@ -15,6 +15,7 @@ export class LeftPanel {
   private scanOpen = true;
   private allAreas = false;
   private static AREA_CAP = 8;
+  private tileVals: HTMLElement[] = [];
 
   constructor(parent: HTMLElement, private a: LeftActions) {
     this.el = parent.createDiv({ cls: "sb-panel sb-left sb-chrome" });
@@ -70,9 +71,10 @@ export class LeftPanel {
     });
     const tiles = scan.createDiv({ cls: "sb-tiles" });
     tiles.toggleClass("is-hidden", !this.scanOpen);
+    this.tileVals = [];
     const tile = (v: string, l: string) => {
       const t = tiles.createDiv({ cls: "sb-tile" });
-      t.createDiv({ cls: "sb-tile-val", text: v });
+      this.tileVals.push(t.createDiv({ cls: "sb-tile-val", text: v }));
       t.createDiv({ cls: "sb-tile-label", text: l });
     };
     tile(s.notes.toLocaleString(), "notes");
@@ -132,6 +134,12 @@ export class LeftPanel {
       hints.createEl("b", { text: "Spine" });
       hints.appendText(" = your timeline (top = newest)");
     }
+  }
+
+  /** Brain scan numbers for a moment in time travel. */
+  setScan(notes: number, links: number) {
+    const v = [notes.toLocaleString(), links.toLocaleString(), (notes ? (links * 2) / notes : 0).toFixed(1)];
+    this.tileVals.forEach((el, i) => el.textContent !== v[i] && el.setText(v[i]));
   }
 
   clearPin() {

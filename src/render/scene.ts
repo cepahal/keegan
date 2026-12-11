@@ -21,6 +21,8 @@ const COLOR_MS = 800;
 const MAX_LABELS = 12;
 const MAX_G = 64; // group slots for Spread; later groups share the last slot, which stays put
 const SPREAD = 0.9;
+const BORN_FADE = 0.025; // time-travel fade-in, as a share of the whole history
+const ALL_TIME = 2; // uTime when time travel is off: everything is born
 
 const GROUP_GLSL = /* glsl */ `
   attribute vec3 aFrom;
@@ -31,6 +33,8 @@ const GROUP_GLSL = /* glsl */ `
   attribute float aGroup;
   attribute float aArea;
   attribute float aHi;
+  attribute float aBorn;
+  uniform float uTime;
   uniform float uMix;
   uniform float uCMix;
   uniform float uForm;
@@ -48,10 +52,14 @@ const GROUP_GLSL = /* glsl */ `
     vec3 gc = mix(uGBrain[gi], mix(uGFrom[gi], uGTo[gi], uMix), uForm);
     return mix(aBrain, formPos, uForm) + gc * uSpread * ${SPREAD.toFixed(2)};
   }
+  // time travel: 0 before a note exists, 1 once it does (fades in just before its date)
+  float born() {
+    return clamp((uTime - aBorn) / ${BORN_FADE.toFixed(3)} + 1.0, 0.0, 1.0);
+  }
   float dimming(float searchFloor) {
     float f = (uFocus >= 0.0 && abs(aArea - uFocus) > 0.5) ? 0.12 : 1.0;
     float s = uSearch > 0.5 ? mix(searchFloor, 1.0, aHi) : 1.0;
-    return min(f, s);
+    return min(f, s) * born();
   }
 `;
 
@@ -64,7 +72,9 @@ const VERT = /* glsl */ `
   void main() {
     vec4 mv = modelViewMatrix * vec4(placed(), 1.0);
     gl_Position = projectionMatrix * mv;
-    gl_PointSize = aSize * uSize * uPixelRatio * (uScale / -mv.z);
+    float b = born();
+    // a new note pops slightly larger, then settles
+    gl_PointSize = aSize * uSize * uPixelRatio * (uScale / -mv.z) * b * (1.0 + 1.5 * (1.0 - b));
     vColor = mix(aCFrom, aCTo, uCMix);
     vDim = dimming(0.12);
   }
@@ -118,6 +128,7 @@ function shared() {
     uSpread: { value: 0 },
     uFocus: { value: -1 },
     uSearch: { value: 0 },
+    uTime: { value: ALL_TIME },
     uGFrom: { value: vecs() },
     uGTo: { value: vecs() },
     uGBrain: { value: vecs() },
@@ -165,11 +176,12 @@ class Morph {
   group: THREE.BufferAttribute;
   area: THREE.BufferAttribute;
   hi: THREE.BufferAttribute;
+  born: THREE.BufferAttribute;
   constructor(public geo: THREE.BufferGeometry, public count: number) {
     const v3 = () => new THREE.BufferAttribute(new Float32Array(count * 3), 3);
     const v1 = () => new THREE.BufferAttribute(new Float32Array(count), 1);
     this.from = v3(); this.to = v3(); this.brain = v3(); this.cFrom = v3(); this.cTo = v3();
-    this.group = v1(); this.area = v1(); this.hi = v1();
+    this.group = v1(); this.area = v1(); this.hi = v1(); this.born = v1();
     geo.setAttribute("aFrom", this.from);
     geo.setAttribute("aTo", this.to);
     geo.setAttribute("aBrain", this.brain);
@@ -178,6 +190,7 @@ class Morph {
     geo.setAttribute("aGroup", this.group);
     geo.setAttribute("aArea", this.area);
     geo.setAttribute("aHi", this.hi);
+    geo.setAttribute("aBorn", this.born);
     geo.setAttribute("position", this.to); // three needs one; culling is off
   }
   retarget(target: Float32Array, mix: number, snap: boolean) {
@@ -308,6 +321,7 @@ export class BrainScene {
     if (reuse) {
       // same shape of data (e.g. re-grouped): keep buffers and morph to the new layout
       this.applyGroups();
+      this.applyBorn();
       this.computeBrain();
       this.applyLayout(false);
       this.applyColors(false);
@@ -351,6 +365,7 @@ export class BrainScene {
     this.nodeCur = new Float32Array(n * 3);
     this.anchorsFrom.clear();
     this.applyGroups();
+    this.applyBorn();
     this.computeBrain();
     this.applyLayout(true);
     this.applyColors(true);
@@ -426,6 +441,25 @@ export class BrainScene {
     const lh = new Float32Array(this.graph.links.length * 2);
     this.graph.links.forEach((l, i) => (lh[i * 2] = lh[i * 2 + 1] = nh[l.source] && nh[l.target] ? 1 : 0));
     this.mLines.set(this.mLines.hi, lh);
+  }
+
+  /**
+   * Time travel: show only notes created up to t (0 = the first note, 1 = the newest),
+   * or null for everything. Runs on the GPU; nothing is rebuilt.
+   */
+  setTime(t: number | null) {
+    this.time = t;
+    this.u.uTime.value = t ?? ALL_TIME;
+  }
+  private time: number | null = null;
+
+  /** Each note's place on the time-travel scale, 0..1 (creation order when all are the same day). */
+  get bornTimes(): Float32Array {
+    return this.ctx?.dateNorm ?? new Float32Array(0);
+  }
+
+  private isBorn(i: number): boolean {
+    return this.time === null || (this.ctx?.dateNorm[i] ?? 0) <= this.time + 1e-6;
   }
 
   /** Turn the camera toward a note, zoom in, and keep it pinned. */
@@ -537,6 +571,25 @@ export class BrainScene {
     });
     this.mLines.set(this.mLines.group, lg);
     this.mLines.set(this.mLines.area, la);
+  }
+
+  /** Birth time per vertex: a note's date; dust and links appear once all their notes exist. */
+  private groupBorn = new Float32Array(0);
+  private applyBorn() {
+    if (!this.graph || !this.ctx || !this.mNodes || !this.mDust || !this.mLines) return;
+    const g = this.graph, ctx = this.ctx, dn = ctx.dateNorm;
+    this.mNodes.set(this.mNodes.born, dn);
+    const db = new Float32Array(ctx.D);
+    for (let i = 0; i < ctx.D; i++) {
+      const b = ctx.dustLinkB[i];
+      db[i] = b >= 0 ? Math.max(dn[ctx.dustOwner[i]], dn[b]) : dn[ctx.dustOwner[i]];
+    }
+    this.mDust.set(this.mDust.born, db);
+    const lb = new Float32Array(g.links.length * 2);
+    g.links.forEach((l, i) => (lb[i * 2] = lb[i * 2 + 1] = Math.max(dn[l.source], dn[l.target])));
+    this.mLines.set(this.mLines.born, lb);
+    this.groupBorn = new Float32Array(ctx.groups).fill(1);
+    g.nodes.forEach((n, i) => (this.groupBorn[n.group] = Math.min(this.groupBorn[n.group], dn[i])));
   }
 
   /** The Brain layout every form can blend back toward. */
@@ -933,7 +986,8 @@ export class BrainScene {
       const depth = v.distanceTo(this.camera.position);
       v.project(this.camera);
       const dim = focus >= 0 && a.group >= 0 && byArea && a.group !== focus;
-      items.push({ el, x: (v.x * 0.5 + 0.5) * w, y: (-v.y * 0.5 + 0.5) * h, z: v.z > 1 ? Infinity : depth, dim });
+      const unborn = this.time !== null && (a.group < 0 || (this.groupBorn[a.group] ?? 0) > this.time + 1e-6);
+      items.push({ el, x: (v.x * 0.5 + 0.5) * w, y: (-v.y * 0.5 + 0.5) * h, z: v.z > 1 || unborn ? Infinity : depth, dim });
     }
     items.sort((a, b) => a.z - b.z);
     for (const it of items) {
@@ -958,6 +1012,7 @@ export class BrainScene {
     let bestD = 14 * 14;
     let bx = 0, by = 0;
     for (let i = 0; i < n; i++) {
+      if (!this.isBorn(i)) continue;
       const s = this.toScreen(i);
       if (!s) continue;
       const d = (s.x - this.mouse.x) ** 2 + (s.y - this.mouse.y) ** 2;
