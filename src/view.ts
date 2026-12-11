@@ -1,4 +1,4 @@
-import { ItemView, WorkspaceLeaf, debounce, Keymap, Notice, normalizePath, setIcon } from "obsidian";
+import { ItemView, WorkspaceLeaf, debounce, getAllTags, Keymap, Notice, normalizePath, setIcon, TFile } from "obsidian";
 import { buildGraph, regroup, SBGraph } from "./data/graph";
 import { previewGraph, PREVIEW_LABEL } from "./data/preview";
 import { BrainScene } from "./render/scene";
@@ -8,6 +8,7 @@ import { TopBar } from "./ui/topbar";
 import { LeftPanel } from "./ui/left";
 import { ViewPanel } from "./ui/viewpanel";
 import { TimeDock } from "./ui/timedock";
+import { NoteCard, CardData } from "./ui/notecard";
 import type SecondBrainPlugin from "./main";
 
 export const VIEW_TYPE = "second-brain-view";
@@ -20,8 +21,11 @@ export class SecondBrainView extends ItemView {
   scene: BrainScene | null = null;
   graph: SBGraph | null = null;
   private base: SBGraph | null = null;
-  private hoverEl!: HTMLElement;
-  private pinEl!: HTMLElement;
+  private hoverCard!: NoteCard;
+  private pinCard!: NoteCard;
+  private pinnedIndex: number | null = null;
+  /** note path → excerpt, read once per modification */
+  private excerpts = new Map<string, { mtime: number; text: string }>();
   private badgeEl!: HTMLElement;
   private top!: TopBar;
   private left!: LeftPanel;
@@ -59,8 +63,12 @@ export class SecondBrainView extends ItemView {
     root.addClass("sb-root");
     const stage = root.createDiv({ cls: "sb-stage" });
     const labels = root.createDiv({ cls: "sb-labels" });
-    this.hoverEl = root.createDiv({ cls: "sb-hover" });
-    this.pinEl = root.createDiv({ cls: "sb-hover sb-pin" });
+    this.hoverCard = new NoteCard(root, false);
+    this.pinCard = new NoteCard(root, true, {
+      onOpen: (newTab) => this.pinnedIndex !== null && this.openNote(this.pinnedIndex, newTab),
+      onClose: () => this.scene?.flyTo(null),
+    });
+    this.pinCard.el.addEventListener("wheel", (e) => e.stopPropagation());
     this.badgeEl = root.createDiv({ cls: "sb-badge", text: `Preview · ${PREVIEW_LABEL}` });
 
     this.scene = new BrainScene(
@@ -68,7 +76,7 @@ export class SecondBrainView extends ItemView {
       labels,
       {
         onHover: (i, x, y) => this.showHover(i, x, y),
-        onClick: (i, evt) => this.openNote(i, evt),
+        onClick: (i, evt) => (this.graph?.source === "preview" ? this.scene?.flyTo(i) : this.openNote(i, Keymap.isModEvent(evt) !== false)),
         onPinned: (i, x, y) => this.showPin(i, x, y),
       },
       (zoom) => this.plugin.update({ zoom })
@@ -91,7 +99,7 @@ export class SecondBrainView extends ItemView {
     this.register(() => this.dock.destroy());
     this.left = new LeftPanel(root, {
       onFocusArea: (i) => this.scene?.setFocusArea(i),
-      onOpenTop: (i, e) => (this.graph?.source === "preview" ? this.scene?.flyTo(i) : this.openNote(i, e)),
+      onOpenTop: (i, e) => (this.graph?.source === "preview" ? this.scene?.flyTo(i) : this.openNote(i, Keymap.isModEvent(e) !== false)),
       onToggleScan: (open) => this.plugin.update({ panels: { ...this.s.panels, scanOpen: open } }),
       onCollapse: () => this.setOpen({ left: false }),
     });
@@ -367,39 +375,84 @@ export class SecondBrainView extends ItemView {
 
   // ------------------------------------------------------------ hover / open
 
+  /** Everything the card shows, from the graph and the metadata cache (no file read). */
+  private cardData(i: number): CardData {
+    const g = this.graph!, n = g.nodes[i];
+    const areaIdx = g.stats.byArea.findIndex((a) => a.name === n.area);
+    const dir = n.id.includes("/") ? n.id.slice(0, n.id.lastIndexOf("/")) : "";
+    const place = dir && dir !== n.area ? `${n.area} · ${dir}` : n.area;
+    let tags: string[] = [];
+    let excerpt: string | null = "";
+    if (g.source === "vault") {
+      const file = this.app.vault.getFileByPath(n.id);
+      const cache = file ? this.app.metadataCache.getFileCache(file) : null;
+      tags = cache ? [...new Set(getAllTags(cache) ?? [])] : [];
+      const hit = file ? this.excerpts.get(file.path) : undefined;
+      excerpt = file && hit && hit.mtime === file.stat.mtime ? hit.text : file ? null : "";
+    }
+    return {
+      title: n.title,
+      dot: this.scene?.areaCss[areaIdx] ?? "#fff",
+      place,
+      excerpt,
+      tags,
+      created: n.created,
+      modified: n.modified,
+      links: n.degree,
+    };
+  }
+
+  /** Read the note once per change, strip markdown, keep ~140 characters. */
+  private async loadExcerpt(i: number, card: NoteCard) {
+    const n = this.graph?.nodes[i];
+    if (!n || this.graph?.source !== "vault") return;
+    const file = this.app.vault.getFileByPath(n.id);
+    if (!(file instanceof TFile)) return;
+    const hit = this.excerpts.get(file.path);
+    if (hit && hit.mtime === file.stat.mtime) return;
+    const raw = await this.app.vault.cachedRead(file);
+    const text = plainExcerpt(raw, this.app.metadataCache.getFileCache(file)?.frontmatterPosition?.end.offset ?? 0);
+    this.excerpts.set(file.path, { mtime: file.stat.mtime, text });
+    card.setExcerpt(n.id, text);
+  }
+
   private showHover(i: number | null, x: number, y: number) {
     this.hovering = i !== null;
     if (i === null || !this.graph) {
-      this.hoverEl.removeClass("is-visible");
+      this.hoverCard.hide();
       return;
     }
-    const n = this.graph.nodes[i];
-    this.hoverEl.setText(n.title);
-    this.hoverEl.style.left = `${x}px`;
-    this.hoverEl.style.top = `${y}px`;
-    this.hoverEl.addClass("is-visible");
+    const key = this.graph.nodes[i].id;
+    const fresh = !this.hoverCard.visible || this.hoverCard.el.dataset.key !== key;
+    this.hoverCard.el.dataset.key = key;
+    this.hoverCard.show(key, () => this.cardData(i), x, y);
+    if (fresh) void this.loadExcerpt(i, this.hoverCard);
+    this.pinCard.hide();
   }
 
   private showPin(i: number | null, x: number, y: number) {
-    if (i === null || !this.graph || this.hovering) {
-      this.pinEl.removeClass("is-visible");
+    const was = this.pinnedIndex;
+    this.pinnedIndex = i;
+    if (i === null || !this.graph) {
+      this.pinCard.reset();
       return;
     }
-    const t = this.graph.nodes[i].title;
-    if (this.pinEl.textContent !== t) this.pinEl.setText(t);
-    this.pinEl.style.left = `${x}px`;
-    this.pinEl.style.top = `${y}px`;
-    this.pinEl.addClass("is-visible");
+    if (this.hovering) {
+      this.pinCard.hide();
+      return;
+    }
+    const key = this.graph.nodes[i].id;
+    this.pinCard.show(key, () => this.cardData(i), x, y);
+    if (was !== i) void this.loadExcerpt(i, this.pinCard);
   }
 
-  openNote(i: number, evt: MouseEvent) {
+  /** Reveal the note if it is open already, else open it in a new tab; never replaces the brain. */
+  openNote(i: number, newTab = false) {
     const n = this.graph?.nodes[i];
     if (!n || this.graph?.source === "preview") return;
     const file = this.app.vault.getFileByPath(n.id);
     if (!file) return;
-    // Never replace the brain view itself. Plain click: reveal the note if it
-    // is already open, otherwise open it in a new tab. Mod-click: always a new tab.
-    if (!Keymap.isModEvent(evt)) {
+    if (!newTab) {
       let found: WorkspaceLeaf | null = null;
       this.app.workspace.iterateAllLeaves((l) => {
         if (!found && (l.view as { file?: { path: string } }).file?.path === n.id) found = l;
@@ -412,4 +465,25 @@ export class SecondBrainView extends ItemView {
     }
     this.app.workspace.getLeaf("tab").openFile(file);
   }
+}
+
+/** Markdown → a short plain-text preview. */
+export function plainExcerpt(raw: string, bodyStart: number, max = 140): string {
+  let t = raw.slice(bodyStart);
+  t = t
+    .replace(/^---[\s\S]*?\n---\n?/, "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/%%[\s\S]*?%%/g, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/!\[\[[^\]]*\]\]/g, " ")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[\[([^\]|]*)\|([^\]]*)\]\]/g, "$2")
+    .replace(/\[\[([^\]]*)\]\]/g, (_, a: string) => a.split("#")[0].split("/").pop() ?? a)
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}(#{1,6}|>|[-*+]\s+\[.\]|[-*+]|\d+\.)\s*/gm, "")
+    .replace(/[*_~=`]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (t.length > max) t = t.slice(0, max).replace(/\s+\S*$/, "") + "…";
+  return t;
 }
