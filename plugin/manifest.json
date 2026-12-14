@@ -1,0 +1,9 @@
+{
+  "id": "keegan-second-brain",
+  "name": "Keegan Second Brain",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Second Brain with a separate, provenance-aware LLM input filter.",
+  "author": "grant",
+  "isDesktopOnly": true
+}
