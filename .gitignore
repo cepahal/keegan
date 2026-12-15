@@ -5,3 +5,4 @@ __pycache__/
 /dist/
 /plugin/main.js
 .venv/
+/plugin/data.json

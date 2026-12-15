@@ -91,11 +91,11 @@ callout.
 
 ## Obsidian plugin
 
-From `plugin/`, run `npm ci` and `npm run build`. Copy `main.js`,
-`manifest.json` and `styles.css` to `<vault>/.obsidian/plugins/keegan-second-brain/`
-and enable **Keegan Second Brain**. Its top-bar button switches between **All
-notes** and **Your notes**; an LLM note is one whose frontmatter has
-`keegan_source: "llm"`.
+*Keegan Second Brain* shows your vault as a glowing 3D brain, with forms,
+themes, time travel and a filter for LLM notes. See [plugin/README.md](plugin/README.md)
+for install and use. In short: `npm ci && npm run build` in `plugin/`, then copy
+`main.js`, `manifest.json` and `styles.css` to
+`<vault>/.obsidian/plugins/keegan-second-brain/`.
 
 ## Development
 
