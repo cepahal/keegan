@@ -213,6 +213,7 @@ def capture(vault, data, dry_run=False):
         return {"status": "exists", **result}
     if dry_run:
         return {"status": "preview", **result, "content": body}
+    body.encode("utf-8")  # Fail before creating the file: an empty one would read as "exists" on retry.
     folder.mkdir(parents=True, exist_ok=True)
     check_output_path(vault, root, folder, path)
     try:
@@ -245,8 +246,10 @@ def main(argv=None):
         print(json.dumps({"error": "No vault: pass --vault or run `keegan setup --vault <path>`."}), file=sys.stderr)
         return 1
     try:
-        result = capture(vault, json.load(sys.stdin), args.dry_run)
-        print(json.dumps(result, ensure_ascii=False))
+        # JSON is UTF-8. Windows would decode a pipe as cp1252 and garble or reject the note,
+        # and could not print every path back, so read bytes and answer in ASCII-escaped JSON.
+        result = capture(vault, json.loads(sys.stdin.buffer.read().decode("utf-8-sig")), args.dry_run)
+        print(json.dumps(result))
     except (ValueError, OSError, json.JSONDecodeError) as exc:
         print(json.dumps({"error": str(exc)}), file=sys.stderr)
         return 1

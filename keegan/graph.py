@@ -1,19 +1,24 @@
 """Builds each project's Graphify code graph and its source-derived notes in the vault."""
+import contextlib
 import json
 import os
 import re
 import subprocess
-import tempfile
-import time
+import sys
+import threading
 from collections import defaultdict
 from pathlib import Path
 from urllib.parse import quote
 
 from .config import Config, cache_dir, load
+from .files import write_atomic as write
 from .notes import CATALOG_HOME, render
 
 EXT = set(".py .ts .tsx .js .jsx .mjs .cjs .java .cs .rs .go .cpp .hpp .h .c .cc .swift .kt .rb .sh .ps1 .ino .html .css .sql .vue .dart".split())
 SKIP = set("node_modules vendor vendors third_party target dist build out bin obj .gradle .venv venv .git __pycache__ graphify-out site-packages .next coverage generated libraries wpilib gradle .obsidian monoBleedingEdge".lower().split())
+
+# Graphify keeps process-wide caches, so concurrent builds in one server corrupt each other.
+_BUILD_LOCK = threading.Lock()
 
 class Index:
     """The vault, projects and cache one build works against."""
@@ -38,29 +43,11 @@ class Index:
         return folder / name
 
 
-def write(path, content):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.is_file() and path.read_text(encoding="utf-8") == content:
-        return
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w", encoding="utf-8") as f:
-        f.write(content)
-    temporary = Path(f.name)
-    try:
-        for attempt in range(6):
-            try:
-                os.replace(temporary, path)
-                return
-            except PermissionError:
-                if attempt == 5:
-                    raise
-                time.sleep(0.1 * 2**attempt)
-    finally:
-        temporary.unlink(missing_ok=True)
-
 def sources(root, extensions=EXT):
     if (root / ".git").exists():
         cmd = ["git", "-c", f"safe.directory={root.as_posix()}", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
-        result = subprocess.run(cmd, cwd=root, capture_output=True)
+        # Without its own stdin, git inherits the MCP server's request pipe and hangs on Windows.
+        result = subprocess.run(cmd, cwd=root, capture_output=True, stdin=subprocess.DEVNULL)
         if result.returncode:
             raise RuntimeError(result.stderr.decode(errors="replace"))
         listed = set(os.fsdecode(result.stdout).split("\0")) - {""}
@@ -91,7 +78,9 @@ def rebuild(ix, name):
         files = [p for p in sources(root, {".md", ".txt"}) if p.suffix == ".md" or p.name == "explanation.txt"]
     cache.mkdir(parents=True, exist_ok=True)
     # Keep extractor paths project-relative for citations and cross-file resolution.
-    graph = extract(files, root=root, cache_root=cache, parallel=False) if files else {"nodes": [], "edges": []}
+    # Graphify prints progress to stdout, which is the JSON-RPC channel when serving MCP.
+    with contextlib.redirect_stdout(sys.stderr):
+        graph = extract(files, root=root, cache_root=cache, parallel=False) if files else {"nodes": [], "edges": []}
     edges_by_file = defaultdict(list)
     for edge in graph["edges"]:
         if edge.get("relation") == "calls" and edge.get("confidence") == "EXTRACTED":
@@ -177,6 +166,7 @@ def build(names=None, config=None):
     unknown = [n for n in names or [] if n not in ix.projects]
     if unknown:
         raise ValueError(f"Unknown project(s): {', '.join(unknown)}. Add them with `keegan add <name> <folder>`.")
-    lines = [rebuild(ix, name) for name in names or ix.projects]
-    index(ix)
+    with _BUILD_LOCK:
+        lines = [rebuild(ix, name) for name in names or ix.projects]
+        index(ix)
     return lines

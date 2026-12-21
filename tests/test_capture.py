@@ -1,5 +1,8 @@
 import datetime as dt
+import json
+import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -114,6 +117,22 @@ class CaptureTests(unittest.TestCase):
         new = capture(self.vault, self.data, dry_run=True)
         self.assertTrue(new["new_area"])
         self.assertEqual(Path(new["path"]).parent.name, "New Territory")
+
+    def test_utf8_json_on_stdin_whatever_the_console_encoding(self):
+        data = {**self.data, "title": "Caf\u00e9 \u2192 \U0001f9e0", "lead": "\u201cna\u00efve\u201d"}
+        script = Path(__file__).resolve().parents[1] / "skill" / "capture.py"
+        run = subprocess.run([sys.executable, str(script), "--vault", str(self.vault)],
+                             input=json.dumps(data, ensure_ascii=False).encode("utf-8"), capture_output=True,
+                             env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"})
+        self.assertEqual(run.returncode, 0, run.stderr)
+        text = Path(json.loads(run.stdout)["path"]).read_text(encoding="utf-8")
+        self.assertIn("# Caf\u00e9 \u2192 \U0001f9e0", text)
+        self.assertIn("\u201cna\u00efve\u201d", text)
+
+    def test_failed_write_leaves_no_file(self):
+        with self.assertRaises(ValueError):
+            capture(self.vault, {**self.data, "lead": "broken \udc9d"})
+        self.assertEqual(list((self.vault / "Keegan").rglob("*.md")), [])
 
     def test_symlinked_keegan_folder_is_refused(self):
         with tempfile.TemporaryDirectory() as outside:

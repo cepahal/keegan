@@ -8,9 +8,10 @@ from __future__ import annotations
 import json
 import os
 import sys
-import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from .files import write_atomic
 
 VERSION = 1
 PACKAGE = Path(__file__).resolve().parent
@@ -51,11 +52,16 @@ class Config:
         }
 
     def save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile("w", dir=self.path.parent, delete=False, encoding="utf-8", suffix=".tmp") as f:
-            json.dump(self.to_json(), f, indent=2, ensure_ascii=False)
-            f.write("\n")
-        os.replace(f.name, self.path)
+        write_atomic(self.path, json.dumps(self.to_json(), indent=2, ensure_ascii=False) + "\n")
+
+    def project_name(self, name: str) -> str:
+        """The configured spelling of a project name, matched exactly or ignoring case."""
+        if name in self.projects:
+            return name
+        matches = [known for known in self.projects if known.casefold() == name.strip().casefold()]
+        if len(matches) != 1:
+            raise ValueError(f"Unknown project {name!r}. Call list_projects for the exact names.")
+        return matches[0]
 
     def require_vault(self) -> Path:
         if not self.vault or not self.vault.is_dir():

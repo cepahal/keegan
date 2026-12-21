@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import json
 import os
-import sys
-import tempfile
 from pathlib import Path
+
+from .files import write_atomic
 
 VERSION = 1
 
@@ -36,10 +36,5 @@ def read(name: str, root: Path | None = None) -> dict | None:
 
 def write(service: dict, root: Path | None = None) -> Path:
     path = _file(service["name"], root)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8", suffix=".tmp") as f:
-        json.dump({"version": VERSION, **service}, f, indent=2, ensure_ascii=False)
-    if sys.platform != "win32":
-        os.chmod(f.name, 0o600)
-    os.replace(f.name, path)
+    write_atomic(path, json.dumps({"version": VERSION, **service}, indent=2, ensure_ascii=False))
     return path

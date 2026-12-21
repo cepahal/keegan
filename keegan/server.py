@@ -17,15 +17,15 @@ from .config import cache_dir, load
 server = FastMCP("Keegan")
 
 
-def _project(name: str) -> Path:
-    projects = load().projects
-    if name not in projects:
-        raise ValueError(f"Unknown project {name!r}. Call list_projects for the exact names.")
-    return Path(projects[name]).expanduser().resolve()
+def _project(name: str) -> tuple[str, Path]:
+    """The project's configured name and its source folder."""
+    config = load()
+    name = config.project_name(name)
+    return name, config.projects[name].expanduser().resolve()
 
 
 async def search(project: str, question: str, token_budget: int = 350) -> str:
-    root = _project(project)
+    project, root = _project(project)
     graph_file = cache_dir() / project / "graph.json"
     if not graph_file.exists():
         raise ValueError("Run rebuild_project for this project first.")
@@ -71,7 +71,7 @@ async def search_project(project: str, question: str, token_budget: int = 350) -
 @server.tool()
 async def rebuild_project(project: str) -> str:
     """Refresh one project's graph and component notes after structural changes."""
-    _project(project)
+    project, _ = _project(project)
     lines = await asyncio.to_thread(graph.build, [project])
     registry.register()
     return lines[-1]
@@ -85,7 +85,10 @@ def list_templates() -> str:
 
 @server.tool()
 def new_note(template: str, title: str, folder: str = "", lead: str = "", body: str = "") -> str:
-    """Create a new vault note from a bundled template. Never overwrites; folder is relative to the vault."""
+    """Create a new vault note from a bundled template. Never overwrites; folder is relative to the vault.
+
+    Returns the note's path. Characters a file name cannot hold are dropped from it; the heading keeps the title.
+    """
     vault = load().require_vault()
     path = templates.new_note(vault, template, title, folder, lead, body)
     return path.relative_to(vault.resolve()).as_posix()
@@ -94,7 +97,8 @@ def new_note(template: str, title: str, folder: str = "", lead: str = "", body: 
 @server.tool()
 def santaro_activity(project: str, limit: int = 10) -> str:
     """Recent tasks Santaro delegated inside one project's folder (needs Santaro running)."""
-    tasks = santaro.tasks_under(_project(project), limit)
+    project, root = _project(project)
+    tasks = santaro.tasks_under(root, limit)
     if not tasks:
         return f"Santaro has no delegated tasks under {project}."
     lines = []
