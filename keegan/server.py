@@ -7,8 +7,6 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
 from mcp.server.fastmcp import FastMCP
 
 from . import graph, registry, santaro, templates
@@ -30,14 +28,7 @@ async def search(project: str, question: str, token_budget: int = 350) -> str:
     if not graph_file.exists():
         raise ValueError("Run rebuild_project for this project first.")
     budget = max(100, min(token_budget, 1500))
-    params = StdioServerParameters(command=sys.executable, args=["-m", "graphify.serve", str(graph_file)], cwd=str(root))
-    async with stdio_client(params) as (read, write):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-            result = await session.call_tool("query_graph", {"question": question, "depth": 1, "token_budget": budget})
-    answer = "\n".join(item.text for item in result.content if item.type == "text")
-    if result.isError:
-        raise ValueError(answer)
+    answer = await asyncio.to_thread(graph.query, root, graph_file, question, budget)
     hits = re.findall(r"\[src=(.+?) loc=", answer)
     parts = list(dict.fromkeys(str(Path(hit).parent).replace("\\", "/") for hit in hits if hit.strip()))
     refs: list[str] = []

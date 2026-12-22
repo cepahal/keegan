@@ -1,5 +1,6 @@
 """Builds each project's Graphify code graph and its source-derived notes in the vault."""
 import contextlib
+import io
 import json
 import os
 import re
@@ -43,6 +44,15 @@ class Index:
         return folder / name
 
 
+def query(root, graph_file, question, budget):
+    cmd = [sys.executable, "-m", "graphify", "query", question, "--graph", str(graph_file), "--depth", "1", "--budget", str(budget)]
+    # asyncio's named pipes are refused inside a Windows restricted-token sandbox (Codex); plain pipes are not.
+    result = subprocess.run(cmd, cwd=root, capture_output=True, stdin=subprocess.DEVNULL, env={**os.environ, "PYTHONUTF8": "1"})
+    if result.returncode:
+        raise ValueError(result.stderr.decode(errors="replace").strip() or f"graphify query exited with {result.returncode}")
+    return result.stdout.decode(errors="replace").strip()
+
+
 def sources(root, extensions=EXT):
     if (root / ".git").exists():
         cmd = ["git", "-c", f"safe.directory={root.as_posix()}", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
@@ -68,6 +78,19 @@ def sources(root, extensions=EXT):
         if path.is_file() and path.resolve().is_relative_to(root) and path.stat().st_size < 1_000_000:
             yield path
 
+@contextlib.contextmanager
+def _buffered_output():
+    """Holds Graphify's output back, then offers it to stderr: an MCP host may have closed that pipe."""
+    log = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+            yield
+    finally:
+        with contextlib.suppress(OSError, ValueError):
+            sys.stderr.write(log.getvalue())
+            sys.stderr.flush()
+
+
 def rebuild(ix, name):
     from graphify.extract import extract
 
@@ -78,8 +101,8 @@ def rebuild(ix, name):
         files = [p for p in sources(root, {".md", ".txt"}) if p.suffix == ".md" or p.name == "explanation.txt"]
     cache.mkdir(parents=True, exist_ok=True)
     # Keep extractor paths project-relative for citations and cross-file resolution.
-    # Graphify prints progress to stdout, which is the JSON-RPC channel when serving MCP.
-    with contextlib.redirect_stdout(sys.stderr):
+    # Graphify prints progress, and stdout is the JSON-RPC channel when serving MCP.
+    with _buffered_output():
         graph = extract(files, root=root, cache_root=cache, parallel=False) if files else {"nodes": [], "edges": []}
     edges_by_file = defaultdict(list)
     for edge in graph["edges"]:

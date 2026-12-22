@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from keegan import agentlink, config, files, registry, santaro, templates  # noqa: E402
+from keegan import agentlink, config, files, graph, registry, santaro, templates  # noqa: E402
 
 
 class Env(unittest.TestCase):
@@ -171,6 +171,40 @@ class ServerTests(Env):
         for result in asyncio.run(run()):
             self.assertFalse(result.isError, result.content)
         self.assertEqual(noise, [])
+
+
+class SearchTests(Env):
+    def test_search_needs_no_asyncio_subprocess_pipes(self):
+        from keegan.server import search
+
+        c = config.load()
+        c.vault = self.vault
+        project = self.root / "one"
+        project.mkdir()
+        (project / "app.py").write_text("def hello():\n    return 1\n")
+        c.projects["one"] = project
+        c.save()
+        with mock.patch.dict(os.environ, {"KEEGAN_CACHE": str(self.root / "cache")}):
+            graph.build(["one"])
+            refused = PermissionError(5, "Access is denied")
+            with mock.patch("asyncio.base_events.BaseEventLoop.subprocess_exec", side_effect=refused):
+                answer = asyncio.run(search("one", "hello"))
+        self.assertIn("app.py", answer)
+
+
+class ClosedStderrTests(Env):
+    def test_rebuild_survives_a_host_that_closed_stderr(self):
+        c = config.load()
+        c.vault = self.vault
+        project = self.root / "one"
+        project.mkdir()
+        (project / "app.py").write_text("def hello():\n    return 1\n")
+        c.projects["one"] = project
+        c.save()
+        broken = mock.Mock()
+        broken.write.side_effect = broken.flush.side_effect = OSError(22, "Invalid argument")
+        with mock.patch.dict(os.environ, {"KEEGAN_CACHE": str(self.root / "cache")}), mock.patch("sys.stderr", broken):
+            self.assertEqual(graph.build(["one"]), ["one: 1 files, 1 components"])
 
 
 class SantaroLinkTests(Env):
